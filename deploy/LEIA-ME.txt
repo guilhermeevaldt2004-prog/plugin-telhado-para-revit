@@ -1,0 +1,27 @@
+TELHADO COMPLETO - plugin para Revit 2021 a 2026
+=================================================
+
+INSTALAR
+1. Feche o Revit.
+2. Dê dois cliques em "instalar.bat".
+3. Abra o Revit: aparece a aba "Telhado" com o botão "Telhado Completo".
+
+Instalação manual (se preferir): copie o arquivo TelhadoCompleto.addin e a pasta
+TelhadoCompleto da pasta da sua versão (ex. 2026) para
+    %APPDATA%\Autodesk\Revit\Addins\2026\
+
+USAR
+1. Desenhe um telhado normal do Revit por perímetro, com as inclinações.
+2. Selecione o telhado e clique em "Telhado Completo".
+3. Escolha telha, terças e tesouras na janela e clique em "Gerar".
+
+O plugin gera três itens separados:
+- Terças: o telhado vira vidraça inclinada só com montantes;
+- Telhas: elemento próprio com as ondas do fabricante (e cumeeira);
+- Tesouras: famílias de madeira, com as peças cortadas umas nas outras.
+
+Para refazer com outros valores, selecione o telhado e rode de novo. Ctrl+Z desfaz.
+
+DESINSTALAR
+Apague TelhadoCompleto.addin e a pasta TelhadoCompleto de
+    %APPDATA%\Autodesk\Revit\Addins\<versão>\

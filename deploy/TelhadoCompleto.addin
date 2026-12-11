@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<RevitAddIns>
+  <AddIn Type="Application">
+    <Name>Telhado Completo</Name>
+    <Assembly>TelhadoCompleto\TelhadoCompleto.dll</Assembly>
+    <FullClassName>TelhadoCompleto.App</FullClassName>
+    <ClientId>3f8b2c6e-9d41-4a7e-b5c2-81e6d0a4f937</ClientId>
+    <VendorId>TELHADO</VendorId>
+    <VendorDescription>Telhado Completo - Guilherme Evaldt</VendorDescription>
+  </AddIn>
+</RevitAddIns>

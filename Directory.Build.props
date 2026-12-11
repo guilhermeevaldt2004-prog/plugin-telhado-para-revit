@@ -1,0 +1,10 @@
+<Project>
+  <!-- Versão do Revit alvo. Passe -p:RevitVersion=2024 (por exemplo) na compilação. -->
+  <PropertyGroup>
+    <RevitVersion Condition="'$(RevitVersion)' == ''">2026</RevitVersion>
+    <!-- Pasta obj separada por versão: evita conflito entre as compilações net48 e net8 -->
+    <!-- Fica fora da pasta do projeto para uma versão não compilar os arquivos gerados pela outra -->
+    <BaseIntermediateOutputPath>$(MSBuildThisFileDirectory)obj\$(RevitVersion)\</BaseIntermediateOutputPath>
+    <BaseOutputPath>$(MSBuildThisFileDirectory)bin\</BaseOutputPath>
+  </PropertyGroup>
+</Project>

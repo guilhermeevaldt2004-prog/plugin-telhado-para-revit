@@ -1,0 +1,122 @@
+<Window x:Class="TelhadoCompleto.UI.TelhadoWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Telhado completo"
+        SizeToContent="WidthAndHeight" ResizeMode="NoResize"
+        WindowStartupLocation="CenterScreen" ShowInTaskbar="False"
+        FontFamily="Segoe UI" FontSize="12">
+    <StackPanel Margin="16" Width="440">
+        <TextBlock TextWrapping="Wrap" Foreground="#555" Margin="0,0,0,10">
+            Desenhe o telhado normal do Revit (por perímetro, com as inclinações) e selecione-o. O plugin gera três itens separados: as terças (o telhado vira vidraça inclinada só com montantes), as telhas (elemento próprio, com as ondas do fabricante) e as tesouras (família).
+        </TextBlock>
+
+        <GroupBox Header="Tipo de telhado" Padding="8" Margin="0,0,0,10">
+            <StackPanel>
+                <ComboBox x:Name="cb_tipo">
+                    <ComboBoxItem Content="Com beiral (telhado aparente)"/>
+                    <ComboBoxItem Content="Embutido em platibanda (sem beiral)"/>
+                </ComboBox>
+                <TextBlock x:Name="tx_tipo" TextWrapping="Wrap" Foreground="#777" FontSize="11" Margin="0,4,0,0"/>
+                <CheckBox x:Name="chk_laje" IsChecked="True" Margin="0,6,0,0"
+                          Content="Se houver laje/piso embaixo, subir o telhado até a tesoura encostar nela"/>
+            </StackPanel>
+        </GroupBox>
+
+        <GroupBox Header="Telhas (elemento próprio, com as ondas)" Padding="8" Margin="0,0,0,10">
+            <StackPanel>
+                <CheckBox x:Name="chk_telha" IsChecked="True" Margin="0,0,0,6" Content="Gerar as telhas"/>
+                <ComboBox x:Name="cb_telha"/>
+                <TextBlock x:Name="tx_telha" TextWrapping="Wrap" Foreground="#777" FontSize="11" Margin="0,4,0,8"/>
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="110"/>
+                    </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+                    <TextBlock Grid.Row="0" Text="Avanço da telha além da borda baixa (cm)" VerticalAlignment="Center" Margin="0,0,0,2"/>
+                    <TextBox Grid.Row="0" Grid.Column="1" x:Name="tb_avanco" Text="10" Margin="0,0,0,2"/>
+                    <TextBlock Grid.Row="1" Grid.ColumnSpan="2" TextWrapping="Wrap" Foreground="#777" FontSize="11" Margin="0,0,0,6"
+                               Text="A telha passa da última terça e da borda do telhado para a água pingar dentro da calha (no embutido, a calha fica entre o telhado e a platibanda). Use 0 para terminar na borda."/>
+                    <CheckBox Grid.Row="2" Grid.ColumnSpan="2" x:Name="chk_cumeeira" IsChecked="True"
+                              Content="Colocar cumeeira (e peças de espigão no telhado de 4 águas)"/>
+                </Grid>
+            </StackPanel>
+        </GroupBox>
+
+        <GroupBox Header="Terças (vidraça inclinada só com montantes)" Padding="8" Margin="0,0,0,10">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="110"/>
+                </Grid.ColumnDefinitions>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+                <TextBlock Grid.Row="0" Text="Seção (cm, largura x altura)" VerticalAlignment="Center" Margin="0,0,0,6"/>
+                <ComboBox Grid.Row="0" Grid.Column="1" x:Name="cb_terca" IsEditable="True" Margin="0,0,0,6">
+                    <ComboBoxItem Content="6x12"/>
+                    <ComboBoxItem Content="6x16"/>
+                    <ComboBoxItem Content="8x12"/>
+                    <ComboBoxItem Content="8x16"/>
+                    <ComboBoxItem Content="8x20"/>
+                </ComboBox>
+                <TextBlock Grid.Row="1" Text="Espaçamento ao longo da água (m)" VerticalAlignment="Center" Margin="0,0,0,6"/>
+                <TextBox Grid.Row="1" Grid.Column="1" x:Name="tb_terca_esp" Text="1,20" Margin="0,0,0,6"/>
+                <ComboBox Grid.Row="2" Grid.ColumnSpan="2" x:Name="cb_terca_dist" Margin="0,0,0,6">
+                    <ComboBoxItem Content="Espaçamento máximo: distribui igual entre beiral e cumeeira"/>
+                    <ComboBoxItem Content="Distância fixa: espaçamento exato, sobra na ponta"/>
+                </ComboBox>
+                <CheckBox Grid.Row="3" Grid.ColumnSpan="2" x:Name="chk_bordas" IsChecked="True"
+                          Content="Terça no beiral e na cumeeira"/>
+            </Grid>
+        </GroupBox>
+
+        <GroupBox Header="Tesouras (família)" Padding="8" Margin="0,0,0,10">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="110"/>
+                </Grid.ColumnDefinitions>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+                <CheckBox Grid.Row="0" Grid.ColumnSpan="2" x:Name="chk_tes" IsChecked="True" Margin="0,0,0,6"
+                          Content="Gerar as tesouras"/>
+                <TextBlock Grid.Row="1" Text="Espaçamento entre tesouras (m)" VerticalAlignment="Center" Margin="0,0,0,6"/>
+                <TextBox Grid.Row="1" Grid.Column="1" x:Name="tb_tes_esp" Text="3,00" Margin="0,0,0,6"/>
+                <TextBlock Grid.Row="2" Text="Seção das peças (cm, largura x altura)" VerticalAlignment="Center" Margin="0,0,0,6"/>
+                <ComboBox Grid.Row="2" Grid.Column="1" x:Name="cb_tes" IsEditable="True" Margin="0,0,0,6">
+                    <ComboBoxItem Content="6x12"/>
+                    <ComboBoxItem Content="6x16"/>
+                    <ComboBoxItem Content="8x16"/>
+                </ComboBox>
+                <TextBlock Grid.Row="3" Text="Painel máximo entre montantes (m)" VerticalAlignment="Center" Margin="0,0,0,6"/>
+                <TextBox Grid.Row="3" Grid.Column="1" x:Name="tb_painel" Text="1,50" Margin="0,0,0,6"/>
+                <TextBlock Grid.Row="4" x:Name="lb_beiral" Text="Beiral: borda do telhado até o apoio (m)" VerticalAlignment="Center" Margin="0,0,0,6"/>
+                <TextBox Grid.Row="4" Grid.Column="1" x:Name="tb_beiral" Text="0,60" Margin="0,0,0,6"/>
+                <CheckBox Grid.Row="5" Grid.ColumnSpan="2" x:Name="chk_ext" IsChecked="True" Margin="0,0,0,4"
+                          Content="Tesoura também nas pontas (sobre as paredes de oitão)"/>
+                <CheckBox Grid.Row="6" Grid.ColumnSpan="2" x:Name="chk_girar"
+                          Content="Girar 90° (tesouras na outra direção)"/>
+            </Grid>
+        </GroupBox>
+
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+            <Button x:Name="btn_ok" Content="Gerar" Padding="20,4" Margin="0,0,6,0" IsDefault="True" FontWeight="SemiBold" Click="OnOk"/>
+            <Button x:Name="btn_cancel" Content="Cancelar" Padding="10,4" IsCancel="True"/>
+        </StackPanel>
+    </StackPanel>
+</Window>
