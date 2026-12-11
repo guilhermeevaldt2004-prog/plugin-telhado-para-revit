@@ -14,7 +14,7 @@
     <DefineConstants Condition="'$(RevitVersion)' &gt;= '2024'">$(DefineConstants);REVIT2024_OR_GREATER</DefineConstants>
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
     <OutputPath>$(BaseOutputPath)$(Configuration)\$(RevitVersion)\</OutputPath>
-    <Version>1.0.0</Version>
+    <Version>1.1.0</Version>
     <Product>Telhado Completo</Product>
     <Authors>Guilherme Evaldt</Authors>
     <GenerateDocumentationFile>false</GenerateDocumentationFile>

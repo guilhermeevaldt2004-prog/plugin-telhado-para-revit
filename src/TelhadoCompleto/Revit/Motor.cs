@@ -18,6 +18,7 @@ namespace TelhadoCompleto.Revit
         public SortedDictionary<double, int> Telhas = new SortedDictionary<double, int>();
         public string Telha = "";
         public (double comp, int pecas)? Cumeeira;
+        public double Area, AreaPlanta, TercaComp, Madeira;
     }
 
     public static class Motor
@@ -70,18 +71,46 @@ namespace TelhadoCompleto.Revit
                         res.Tipo = gt.Name;
                         var old = RU.Tagged(doc, tagTelha);
                         if (old.Count > 0) doc.Delete(old);
+                        try { Dados.Garantir(doc); }
+                        catch (Exception ex) { res.Avisos.Add($"Não consegui criar os parâmetros de dados ({ex.Message})."); }
+                        res.Area = faces.Sum(f => f.Area);
+                        res.AreaPlanta = faces.Sum(f => f.Area * f.Nz);
+                        res.TercaComp = Dados.ComprimentoTercas(roof);
+                        var dados = new Dictionary<string, object>
+                        {
+                            ["area"] = res.Area,
+                            ["area_planta"] = res.AreaPlanta,
+                            ["inclinacao"] = Dados.Inclinacao(roof),
+                            ["terca_sec"] = $"{U.FmtCm(prm.TercaB)}x{U.FmtCm(prm.TercaH)} cm",
+                            ["terca_comp"] = res.TercaComp,
+                        };
+                        Element dsEl = null, csEl = null;
                         if (prm.TelhaOn)
                         {
                             var (ds, qty) = TelhasGeo.BuildTiles(doc, faces, tl, tagTelha, prm.Avanco);
+                            dsEl = ds;
                             res.Telha = tl.Nome;
                             res.Telhas = qty;
+                            dados["telha"] = tl.Nome;
+                            dados["qtd_telhas"] = qty.Values.Sum();
+                            dados["telhas_comp"] = string.Join(", ", qty.Select(kv => $"{kv.Value} un. de {U.F(kv.Key, 2).Replace(".", ",")} m"));
                             if (ds == null) res.Avisos.Add("Não consegui gerar as telhas.");
                             if (prm.Cumeeira)
                             {
                                 var (cs, L, pecas) = TelhasGeo.BuildCaps(doc, faces, tl, tagTelha);
-                                if (cs != null) res.Cumeeira = (L, pecas);
+                                csEl = cs;
+                                if (cs != null)
+                                {
+                                    res.Cumeeira = (L, pecas);
+                                    dados["cumeeira"] = L;
+                                    dados["pecas_cumeeira"] = pecas;
+                                }
                             }
                         }
+                        if (prm.TesOn) dados["qtd_tesouras"] = plans.Count;
+                        Dados.Gravar(roof, dados);
+                        Dados.Gravar(dsEl, Dados.So(dados, "area", "area_planta", "inclinacao", "telha", "qtd_telhas", "telhas_comp"));
+                        Dados.Gravar(csEl, Dados.So(dados, "telha", "cumeeira", "pecas_cumeeira"));
                         var sl = Leitura.RoofSlopes(roof).Select(s => s * 100.0).ToList();
                         if (prm.TelhaOn && sl.Count > 0 && sl.Min() < tl.IMin - 1e-6)
                             res.Avisos.Add($"Inclinação {U.F(sl.Min(), 0)}% abaixo da mínima recomendada para {tl.Nome} ({U.F(tl.IMin, 0)}%).");
@@ -128,6 +157,15 @@ namespace TelhadoCompleto.Revit
                                     ElementTransformUtils.RotateElement(doc, fi.Id, Line.CreateBound(pt, pt + XYZ.BasisZ), ang);
                                 RU.SetP(fi, BuiltInParameter.INSTANCE_ELEVATION_PARAM, 0.0);
                                 RU.SetP(fi, BuiltInParameter.ALL_MODEL_INSTANCE_COMMENTS, RU.TAG + rid);
+                                double vol = Dados.VolumeTesoura(pl.Tr, prm.TesB);
+                                Dados.Gravar(fi, new Dictionary<string, object>
+                                {
+                                    ["tes_vao"] = pl.Tr.Vao,
+                                    ["tes_altura"] = pl.Tr.Altura,
+                                    ["tes_sec"] = $"{U.FmtCm(prm.TesB)}x{U.FmtCm(prm.TesH)} cm",
+                                    ["tes_volume"] = vol,
+                                });
+                                res.Madeira += vol;
                                 res.Tesouras++;
                             }
                             t.Commit();

@@ -75,7 +75,9 @@ namespace TelhadoCompleto
                     continue;
                 }
                 lines.Add($"Telhado {id}:");
-                lines.Add($"   Terças: vidraça inclinada \"{r.Tipo}\".");
+                if (r.Area > 0)
+                    lines.Add($"   Área do telhado: {M2(r.Area * 0.3048 * 0.3048)} m² (em planta {M2(r.AreaPlanta * 0.3048 * 0.3048)} m²).");
+                lines.Add($"   Terças: vidraça inclinada \"{r.Tipo}\", {U.F(r.TercaComp * 0.3048, 1).Replace(".", ",")} m no total.");
                 if (!string.IsNullOrEmpty(r.Telha))
                 {
                     string q = string.Join(", ", r.Telhas.Select(kv => $"{kv.Value} un. de {M2(kv.Key)} m"));
@@ -88,6 +90,7 @@ namespace TelhadoCompleto
                 if (prm.TesOn)
                 {
                     string t = $"   Tesouras: {r.Tesouras} colocada(s)";
+                    if (r.Madeira > 0) t += $", {M2(r.Madeira * Math.Pow(0.3048, 3))} m³ de madeira";
                     if (r.Removidas > 0) t += $", {r.Removidas} antiga(s) trocada(s)";
                     lines.Add(t + ".");
                 }
@@ -99,6 +102,7 @@ namespace TelhadoCompleto
                     lines.Add("   Atenção: " + a);
             }
             lines.Add("");
+            lines.Add("Os dados (área, inclinação, telhas, terças, cumeeira, tesouras) ficam nas propriedades do telhado, das telhas e de cada tesoura, no grupo Dados, prontos para tabela.");
             lines.Add("Para refazer com outros valores, selecione o telhado e rode de novo: telhas e tesouras antigas são trocadas. Ctrl+Z desfaz.");
 
             var td = new TaskDialog(TITLE) { MainInstruction = "Telhado completo", MainContent = string.Join("\n", lines) };
