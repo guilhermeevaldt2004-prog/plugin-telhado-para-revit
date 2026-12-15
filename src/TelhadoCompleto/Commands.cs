@@ -27,6 +27,7 @@ namespace TelhadoCompleto
             new KeyValuePair<string, ButtonDef[]>("Telhado.panel", new[]
             {
                 new ButtonDef("TelhadoCompleto", CmdTelhadoCompleto.ScriptPath, typeof(CmdTelhadoCompleto)),
+                new ButtonDef("Calha", CmdCalha.ScriptPath, typeof(CmdCalha)),
             }),
         };
     }
@@ -46,6 +47,13 @@ namespace TelhadoCompleto
     {
         public const string ScriptPath = @"Telhado.tab\Telhado.panel\TelhadoCompleto.pushbutton\script.py";
         protected override string Name => "TelhadoCompleto";
+        protected override string Script => ScriptPath;
+    }
+
+    public class CmdCalha : ScriptCommand
+    {
+        public const string ScriptPath = @"Telhado.tab\Telhado.panel\Calha.pushbutton\script.py";
+        protected override string Name => "Calha";
         protected override string Script => ScriptPath;
     }
 }

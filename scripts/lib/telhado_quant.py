@@ -21,6 +21,7 @@ ITEM_CUMEEIRA = u"Cumeeira e espig\u00f5es"
 ITEM_TESOURAS = u"Tesouras"
 ITEM_TERCAS = u"Ter\u00e7as"
 ITEM_RUFOS = u"Rufos met\u00e1licos telhas"
+ITEM_CALHAS = u"Calhas de alum\u00ednio"
 
 _R = DB.BuiltInCategory.OST_Roofs
 _G = DB.BuiltInCategory.OST_GenericModel

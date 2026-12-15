@@ -236,7 +236,34 @@ class Run(object):
         return ((b[0] - a[0]) / L, (b[1] - a[1]) / L)
 
 
-def candidate_runs(loops, sloped, fpolys, walls):
+def _tira_calhas(a, u, L, lo, hi, calhas):
+    """Trechos [(lo, hi)] da borda a + u*t que NAO ficam junto de calha (onde tem calha nao
+    vai rufo)."""
+    livres = [(lo, hi)]
+    for c in calhas or []:
+        if abs(u[0] * c.a[1] - u[1] * c.a[0]) > math.sin(math.radians(2)):
+            continue                                    # calha em outra direcao
+        pb = getattr(c, "p0b", c.p0)               # ponto da calha NA borda do telhado
+        r = (pb[0] - a[0], pb[1] - a[1])
+        if abs(r[0] * -u[1] + r[1] * u[0]) > 2 * CM:
+            continue                                    # calha em outra borda (paralela)
+        s0 = r[0] * u[0] + r[1] * u[1]
+        s1 = s0 + c.L * (c.a[0] * u[0] + c.a[1] * u[1])
+        c0, c1 = min(s0, s1), max(s0, s1)
+        novos = []
+        for p, q in livres:
+            if c1 <= p or c0 >= q:
+                novos.append((p, q))
+                continue
+            if c0 - p >= 10 * CM:
+                novos.append((p, c0))
+            if q - c1 >= 10 * CM:
+                novos.append((c1, q))
+        livres = novos
+    return livres
+
+
+def candidate_runs(loops, sloped, fpolys, walls, calhas=None):
     runs = []
     for lp in loops:
         n = len(lp)
@@ -266,9 +293,10 @@ def candidate_runs(loops, sloped, fpolys, walls):
                 hi = min(L, max(t0, t1))
                 if hi - lo < 10 * CM:
                     continue
-                pa = (a[0] + u[0] * lo + nrm[0] * sf, a[1] + u[1] * lo + nrm[1] * sf)
-                pb = (a[0] + u[0] * hi + nrm[0] * sf, a[1] + u[1] * hi + nrm[1] * sf)
-                runs.append(Run(w, pa, pb, nrm))
+                for lo2, hi2 in _tira_calhas(a, u, L, lo, hi, calhas):
+                    pa = (a[0] + u[0] * lo2 + nrm[0] * sf, a[1] + u[1] * lo2 + nrm[1] * sf)
+                    pb = (a[0] + u[0] * hi2 + nrm[0] * sf, a[1] + u[1] * hi2 + nrm[1] * sf)
+                    runs.append(Run(w, pa, pb, nrm))
     return runs
 
 
@@ -347,14 +375,15 @@ def material(doc):
     return mid
 
 
-def build(doc, roof_loops, sloped, faces, topo, aba, alt, tag):
+def build(doc, roof_loops, sloped, faces, topo, aba, alt, tag, calhas=None):
     """Cria um DirectShape (Modelo generico) por trecho de parede. Precisa de transacao aberta.
+    Onde tem calha (lista de telhado_calha.Calha) nao vai rufo.
     Retorna [(DirectShape, comprimento)]."""
     sl = [rf for rf in faces if rf.nz < 0.9999]
     fpolys = [(rf, [(p[0], p[1]) for p in rf.loops[0]]) for rf in sl]
     if not fpolys:
         return []
-    runs = candidate_runs(roof_loops, sloped, fpolys, straight_walls(doc))
+    runs = candidate_runs(roof_loops, sloped, fpolys, straight_walls(doc), calhas)
     corners = join_corners(runs)
     mat = material(doc)
     cat = DB.ElementId(DB.BuiltInCategory.OST_GenericModel)
@@ -401,7 +430,17 @@ def build(doc, roof_loops, sloped, faces, topo, aba, alt, tag):
             pass
     for run, sols, total in shapes.values():
         ds = DB.DirectShape.CreateElement(doc, cat)
-        ds.SetShape(sols)
+        ok = List[DB.GeometryObject]()
+        for s in sols:
+            try:
+                if not isinstance(s, DB.Solid) or (s.Volume > 1e-9 and ds.IsValidGeometry(s)):
+                    ok.Add(s)
+            except Exception:
+                pass
+        if ok.Count == 0:
+            doc.Delete(ds.Id)
+            continue
+        ds.SetShape(ok)
         ds.SetName(NOME)
         p = ds.get_Parameter(DB.BuiltInParameter.ALL_MODEL_INSTANCE_COMMENTS)
         if p is not None and not p.IsReadOnly:

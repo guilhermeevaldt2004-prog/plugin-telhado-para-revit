@@ -27,7 +27,7 @@ try:
 except Exception:
     from Autodesk.Revit import DB, UI
 
-TAGS = (u"TELHADO_TELHA:", u"TELHADO_RUFO:", u"TELHADO_TESOURA:")
+TAGS = (u"TELHADO_TELHA:", u"TELHADO_RUFO:", u"TELHADO_TESOURA:", u"TELHADO_CALHA:")
 EDIT_COMMANDS = ("ID_EDIT_ROOF_SKETCH", "ID_EDIT_SKETCH")
 
 try:

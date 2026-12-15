@@ -1,0 +1,6 @@
+title: Calha
+tooltip: Desenha, muda o tamanho ou tira as calhas de aluminio de um telhado ja gerado pelo Telhado Completo. Clique 2 pontos na borda do telhado para cada trecho; a calha vai sempre da borda para dentro.
+author: Guilherme Evaldt
+context: doc-project
+engine:
+  persistent: true

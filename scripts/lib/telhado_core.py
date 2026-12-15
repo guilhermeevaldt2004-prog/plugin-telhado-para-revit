@@ -35,6 +35,8 @@ import telhado_quant as tq
 tq = reload(tq)
 import telhado_rufos as trf
 trf = reload(trf)
+import telhado_calha as tcal
+tcal = reload(tcal)
 import telhado_auto as tauto   # sem reload: guarda o evento do atualizador automatico
 
 
@@ -44,6 +46,7 @@ MM = M / 1000.0
 TAG = u"TELHADO_TESOURA:"
 TAG_TELHA = u"TELHADO_TELHA:"
 TAG_RUFO = u"TELHADO_RUFO:"
+TAG_CALHA = tcal.TAG_CALHA
 FAM_PREFIX = u"Tesoura - "
 FAM_VAZIO = u"Telhado - Painel vazio"
 PANEL_OCULTO = u"Telhado - painel oculto (ter\u00e7as)"
@@ -125,6 +128,9 @@ class Params(object):
         self.rufo_aba = 0.15 * M        # aba do rufo sobre a telha
         self.rufo_alt = 0.20 * M        # altura do rufo na parede
         self.auto = True                # refazer sozinho quando o perimetro for editado
+        self.calha_on = False           # calhas de aluminio (trechos desenhados pela pessoa)
+        self.calha_tam = tcal.PADRAO    # indice em tcal.CALHAS
+        self.calhas = u""               # trechos desenhados (JSON, pontos em pes)
 
 
 # ---------------------------------------------------------------- utilidades
@@ -192,6 +198,34 @@ def material(d, name, rgb, transp=0):
     m.Color = DB.Color(*rgb)
     if transp:
         m.Transparency = transp
+    return mid
+
+
+def solid_fill(d):
+    """Id do padrao de preenchimento solido (desenho), ou None."""
+    for fp in DB.FilteredElementCollector(d).OfClass(DB.FillPatternElement):
+        try:
+            p = fp.GetFillPattern()
+            if p.IsSolidFill and p.Target == DB.FillPatternTarget.Drafting:
+                return fp.Id
+        except Exception:
+            pass
+    return None
+
+
+def material_corte_cinza(d, name, rgb, cinza=(128, 128, 128)):
+    """Material cujo CORTE (em corte/elevacao) e sempre preenchido solido cinza.
+    Reaplicado a cada geracao, para continuar cinza mesmo se alguem mudou o material."""
+    mid = material(d, name, rgb)
+    m = d.GetElement(mid)
+    sf = solid_fill(d)
+    try:
+        if sf is not None:
+            m.CutForegroundPatternId = sf
+        m.CutForegroundPatternColor = DB.Color(*cinza)
+        m.CutBackgroundPatternId = DB.ElementId.InvalidElementId
+    except Exception:
+        pass
     return mid
 
 
@@ -267,19 +301,48 @@ def footprint(roof):
     sloped = []
     profs = roof.GetProfiles()
     for i in range(profs.Size):
-        pts = []
+        segs = []
         for mc in profs[i]:
             c = mc.GeometryCurve
-            tess = list(c.Tessellate())
-            pts.extend([(p.X, p.Y) for p in tess[:-1]])
+            segs.append([(p.X, p.Y) for p in c.Tessellate()])
             try:
                 if roof.get_DefinesSlope(mc):
                     a, b = c.GetEndPoint(0), c.GetEndPoint(1)
                     sloped.append(((a.X, a.Y), (b.X, b.Y), roof.get_SlopeAngle(mc)))
             except Exception:
                 pass
-        loops.append(pts)
+        loops.extend(chain_loops(segs))
     return loops, sloped
+
+
+def chain_loops(segs, tol=1 * CM):
+    """Liga as linhas do perimetro ponta com ponta. Depois de editar o contorno, o Revit pode
+    guardar linhas fora de ordem ou de tras para frente; juntando na ordem da lista, aparecia
+    uma borda diagonal que nao existe. Devolve os lacos [(x, y)] (sem repetir o 1o ponto)."""
+    def dist(p, q):
+        return math.hypot(p[0] - q[0], p[1] - q[1])
+    rest = [s for s in segs if len(s) >= 2]
+    out = []
+    while rest:
+        chain = list(rest.pop(0))
+        while rest:
+            end = chain[-1]
+            best = None
+            for k, s in enumerate(rest):
+                for rev, d in ((False, dist(end, s[0])), (True, dist(end, s[-1]))):
+                    if best is None or d < best[0]:
+                        best = (d, k, rev)
+            if best[0] > tol:
+                break                       # nao continua: comeca outro laco
+            s = rest.pop(best[1])
+            if best[2]:
+                s = list(reversed(s))
+            chain.extend(s[1:])
+        if len(chain) > 2 and dist(chain[-1], chain[0]) <= tol:
+            chain.pop()
+        if len(chain) >= 3:
+            out.append(chain)
+    return out
 
 
 def _solids(geom):
@@ -457,6 +520,7 @@ class Truss(object):
         self.s_off = 0.0
         self.zmin = 0.0
         self.sig = u""
+        self.apoios = 0         # apoios de madeira embaixo de calha
 
 
 def _bar(p0, p1, h, ext):
@@ -490,7 +554,44 @@ def _meet(low, z, s0, s1):
     return None
 
 
-def design_truss(run, prm, zsup=None):
+def _calha_na_tesoura(tr, run, top, g0, g1, zc, zsup):
+    """Calha passando por cima da tesoura no trecho s de g0 a g1, com o fundo na cota zc:
+    tira a madeira que entraria na calha e, se a calha ficar no ar, poe um apoio de madeira
+    embaixo dela (em cima da perna)."""
+    novos = []
+    for poly in tr.polys:
+        meio = clip(clip(poly, -1.0, 0.0, -g0), 1.0, 0.0, g1)
+        dentro = clip(meio, 0.0, -1.0, -zc) if len(meio) >= 3 else []
+        if len(dentro) < 3 or abs(area(dentro)) < (2 * MM) ** 2:
+            novos.append(poly)
+            continue
+        for p in (clip(poly, 1.0, 0.0, g0), clip(poly, -1.0, 0.0, -g1), clip(meio, 0.0, 1.0, zc)):
+            if len(p) >= 3 and abs(area(p)) > (1 * CM) ** 2:
+                novos.append(p)
+    tr.polys = novos
+    # apoio: bloco do topo da perna ate o fundo da calha
+    sm = (g0 + g1) / 2.0
+    k = 0
+    for i, p in enumerate(run):
+        if p[0] - 1 * MM <= sm <= p[1] + 1 * MM:
+            k = i
+            break
+    a, b = top[k]
+    z_perna = min(a + b * g0, a + b * g1)
+    if zc - z_perna < 1 * CM:
+        return                          # a calha ja encosta na perna (cortada)
+    if zsup is not None:
+        zl = [z for z in (zsup(g0), zsup(sm), zsup(g1)) if z is not None]
+        if zl and zc - max(zl) < 2 * CM:
+            return                      # a calha encosta na laje
+    bloco = [(g0, z_perna - 1 * CM), (g1, z_perna - 1 * CM), (g1, zc), (g0, zc)]
+    bloco = clip(bloco, b, -1.0, -a)    # so acima da perna
+    if len(bloco) >= 3 and abs(area(bloco)) > (1 * CM) ** 2:
+        tr.polys.append(bloco)
+        tr.apoios += 1
+
+
+def design_truss(run, prm, zsup=None, gut=None):
     """zsup(s): cota do topo da laje embaixo do ponto s (ou None). Com laje, o banzo inferior
     fica apoiado nela."""
     ht, h = prm.terca_h, prm.tes_h
@@ -603,6 +704,8 @@ def design_truss(run, prm, zsup=None):
         if len(pd) >= 3 and area(pd) > (1 * CM) ** 2:
             tr.polys.append(pd)
     tr.polys = [p for p in tr.polys if len(p) >= 3]
+    for g0, g1, zc in (gut or []):
+        _calha_na_tesoura(tr, run, top, g0, g1, zc, zsup)
     tr.altura = big - 1.0 - (zb - h / 2.0)
     tr.zmin = min(z for p in tr.polys for s, z in p)
     key = u"|".join(u";".join(u"{:.0f},{:.0f}".format((s - sL) * 304.8, z * 304.8) for s, z in p) for p in tr.polys)
@@ -678,20 +781,39 @@ def stations(fs, O, P, D, prm):
     return _dedupe(out, 3 * CM)
 
 
-def plan_trusses(faces, prm, tris=None):
+def plan_trusses(faces, prm, tris=None, calhas=None):
     """Lista [(Truss, uk, P, D, O)]: P = direcao em que as tesouras se repetem, D = plano da tesoura.
     tris = triangulos do topo das lajes embaixo (tesouras apoiadas nelas)."""
     out = []
     O = faces[0].loops[0][0]
     for D, fs in face_axes(faces, prm.girar):
         P = (-D[1], D[0])
-        for uk in stations(fs, O, P, D, prm):
+        est = stations(fs, O, P, D, prm)
+        # calha paralela a tesoura (calha no oitao): a tesoura que cairia dentro da calha vai
+        # para logo depois dela, do lado de dentro do telhado
+        for c in calhas or []:
+            if abs(D[0] * c.a[0] + D[1] * c.a[1]) <= 0.5:
+                continue
+            ps = []
+            for u, w in ((0.0, 0.0), (c.L, 0.0), (0.0, c.W), (c.L, c.W)):
+                x = c.p0[0] + c.a[0] * u + c.n[0] * w
+                y = c.p0[1] + c.a[1] * u + c.n[1] * w
+                ps.append((x - O[0]) * P[0] + (y - O[1]) * P[1])
+            folga = prm.tes_b / 2.0 + 1 * CM
+            lo, hi = min(ps) - folga, max(ps) + folga
+            dentro = c.n[0] * P[0] + c.n[1] * P[1]
+            est = [((hi if dentro > 0 else lo) if lo < uk < hi else uk) for uk in est]
+        est = _dedupe(est, 3 * CM)
+        for uk in est:
             zsup = None
             if tris:
                 bx, by = O[0] + uk * P[0], O[1] + uk * P[1]
                 zsup = (lambda bx, by, D: lambda s: z_slab(tris, bx + s * D[0], by + s * D[1]))(bx, by, D)
+            gut = None
+            if calhas:
+                gut = tcal.intervalos_tesoura(calhas, (O[0] + uk * P[0], O[1] + uk * P[1]), D)
             for run in cut_pieces(fs, O, P, D, uk):
-                tr = design_truss(run, prm, zsup)
+                tr = design_truss(run, prm, zsup, gut)
                 if tr is not None:
                     out.append((tr, uk, P, D, O))
     return out
@@ -1005,7 +1127,10 @@ def split_cells(doc, roof):
     for cg in roof.CurtainGrids:
         pts = []
         for cell in cg.GetCurtainCells():
-            cp = _cell_pts(cell)
+            try:
+                cp = _cell_pts(cell)
+            except Exception:
+                continue
             if len(cp) >= 3 and not _is_rect(cp):
                 nv = (cp[1] - cp[0]).CrossProduct(cp[2] - cp[0])
                 h = DB.XYZ(nv.X, nv.Y, 0)
@@ -1206,9 +1331,28 @@ def _wave_extrusion(tl, x0, x1, W, d, comp, opts):
     return DB.GeometryCreationUtilities.CreateExtrusionGeometry(loops, DB.XYZ(d[0], d[1], d[2]), comp, opts)
 
 
-def tile_solid(rf, tl, mat_id, av=0.0):
+def tile_solid(rf, tl, mat_id, av=0.0, cortes=None, valida=None):
     """Solido da telha de uma agua: extrusao do perfil ao longo da descida, recortada no contorno.
-    'av' = avanco da telha alem da borda baixa da agua."""
+    'av' = avanco da telha alem da borda baixa da agua. 'cortes' = solidos onde nao pode haver
+    telha (faixas das calhas). 'valida' = funcao que diz se o Revit aceita o solido."""
+    def _ok(s):
+        return s is not None and s.Volume > 1e-9 and (valida is None or valida(s))
+
+    def _aceita(s):
+        """[solidos] que o Revit aceita, ou None. Solido recusado (caquinho preso por um ponto
+        ou aresta) e separado em pedacos; os caquinhos somem e o resto fica."""
+        if s is None or s.Volume < 1e-9:
+            return None
+        if _ok(s):
+            return [s]
+        try:
+            pedacos = list(DB.SolidUtils.SplitVolumes(s))
+        except Exception:
+            return None
+        bons = [p for p in pedacos if p.Volume > 0.01 * s.Volume and _ok(p)]
+        if bons and sum(p.Volume for p in bons) >= 0.97 * s.Volume:
+            return bons
+        return None
     n, e, d = face_frame(rf)
     O = rf.origin
     pts = [p for lp in rf.loops for p in lp]
@@ -1219,7 +1363,7 @@ def tile_solid(rf, tl, mat_id, av=0.0):
     ts = [t for lp in loc for x, t in lp]
     x0, x1, t0, t1 = min(xs), max(xs), min(ts), max(ts)
     outer = loc[0]
-    rect = len(loc) == 1 and len(outer) == 4 and all(
+    rect = not cortes and len(loc) == 1 and len(outer) == 4 and all(
         min(abs(x - xv) for xv in (x0, x1)) < 1 * MM and min(abs(t - tv) for tv in (t0, t1)) < 1 * MM
         for x, t in outer)
     m = 0.0 if rect else 0.05 * M
@@ -1233,14 +1377,21 @@ def tile_solid(rf, tl, mat_id, av=0.0):
     comp = (t1 - t0) + 2 * m
     largura = (x1 - x0) + 2 * m
 
-    def onda_spline():
+    def onda_spline(mx=None):
         # Onda como UMA curva suave (spline): a face de cima vira uma superficie so, sem as
         # dezenas de arestas de cada onda que deixavam a planta baixa toda preta.
-        return _wave_extrusion(tl, x0 - m, x1 + m, lambda x, z: W(x, z, t0 - m), d, comp, opts)
+        # 'mx' = sobra da spline alem do contorno: a ponta da spline perto de um corte faz a
+        # booleana do Revit falhar, entao o corte e tentado com sobras diferentes.
+        mx = m if mx is None else mx
+        s = _wave_extrusion(tl, x0 - mx, x1 + mx, lambda x, z: W(x, z, t0 - m), d, comp, opts)
+        return s, (x1 - x0) + 2 * mx, comp
 
-    def onda_linhas():
+    def onda_linhas(mx=None, mt=None):
+        mx = m if mx is None else mx
+        mt = m if mt is None else mt
+        pf = prof if mx == m else profile_pts(tl, x0 - mx, x1 + mx)
         loop = DB.CurveLoop()
-        P = [W(x, z, t0 - m) for x, z in prof]
+        P = [W(x, z, t0 - mt) for x, z in pf]
         clean = [P[0]]
         for p in P[1:]:
             if p.DistanceTo(clean[-1]) > 0.9 * MM:
@@ -1251,13 +1402,27 @@ def tile_solid(rf, tl, mat_id, av=0.0):
             loop.Append(DB.Line.CreateBound(clean[i], clean[(i + 1) % len(clean)]))
         loops = List[DB.CurveLoop]()
         loops.Add(loop)
-        return DB.GeometryCreationUtilities.CreateExtrusionGeometry(loops, DB.XYZ(d[0], d[1], d[2]), comp, opts)
+        cp = (t1 - t0) + mt + m
+        s = DB.GeometryCreationUtilities.CreateExtrusionGeometry(loops, DB.XYZ(d[0], d[1], d[2]), cp, opts)
+        return s, (x1 - x0) + 2 * mx, cp
 
-    metodos = ([onda_spline] if tl.perfil == "onda" else []) + [onda_linhas]
+    # Telha ondulada: SO spline (a de linhas tem centenas de faces e deixa a planta preta).
+    # Se nenhuma spline der certo, cai na placa lisa la embaixo, nunca na de linhas.
+    # Trapezoidal: perfil de retas; as sobras mudam para a booleana do Revit dar certo.
+    if tl.perfil == "onda":
+        metodos = [lambda k=k: onda_spline(k * M) for k in (0.05, 0.11, 0.17, 0.25, 0.37)]
+    else:
+        metodos = [onda_linhas] + [lambda k=k, j=j: onda_linhas(k * M, j * M)
+                                   for k, j in ((0.083, 0.05), (0.131, 0.077), (0.197, 0.05), (0.05, 0.131), (0.29, 0.19))]
     if rect:
+        if tl.perfil == "onda":
+            metodos = [onda_spline]      # sem sobra: a extrusao ja e o contorno exato
         for f in metodos:
             try:
-                return f()
+                s = f()[0]
+                r = _aceita(s)
+                if r:
+                    return r
             except Exception:
                 pass
         return None
@@ -1271,7 +1436,8 @@ def tile_solid(rf, tl, mat_id, av=0.0):
         pl = List[DB.CurveLoop]()
         for lp in loc:
             pl.Add(_loop([(q.X, q.Y, q.Z) for q in [W(x, -1.0, t) for x, t in lp]]))
-        return DB.GeometryCreationUtilities.CreateExtrusionGeometry(pl, DB.XYZ(n[0], n[1], n[2]), 2.0, opts)
+        s = _sem_cortes(DB.GeometryCreationUtilities.CreateExtrusionGeometry(pl, DB.XYZ(n[0], n[1], n[2]), 2.0, opts), cortes)
+        return s, s.Volume / 2.0
 
     def prisma_vertical():
         zs = [p[2] for p in pts]
@@ -1280,19 +1446,31 @@ def tile_solid(rf, tl, mat_id, av=0.0):
         for lp in loc:
             P3 = [W(x, 0.0, t) for x, t in lp]
             pl.Add(_loop([(p.X, p.Y, zlo) for p in P3]))
-        return DB.GeometryCreationUtilities.CreateExtrusionGeometry(pl, DB.XYZ.BasisZ, zhi - zlo, opts)
+        s = _sem_cortes(DB.GeometryCreationUtilities.CreateExtrusionGeometry(pl, DB.XYZ.BasisZ, zhi - zlo, opts), cortes)
+        return s, s.Volume / (zhi - zlo) / max(rf.nz, 0.05)
 
-    for f in metodos:
+    prismas = []
+    for prisma in (prisma_normal, prisma_vertical):
         try:
-            sol = f()
+            pr, a_pr = prisma()
         except Exception:
             continue
-        esperado = sol.Volume * a_loc / (largura * comp)
-        for prisma in (prisma_normal, prisma_vertical):
+        if a_pr < 1e-6:
+            return None                 # a agua inteira fica embaixo de calha
+        prismas.append((pr, a_pr))
+    for f in metodos:
+        try:
+            sol, larg_f, comp_f = f()
+        except Exception:
+            continue
+        for pr, a_pr in prismas:
             try:
-                res = _intersect(sol, prisma())
+                esperado = sol.Volume * a_pr / (larg_f * comp_f)
+                res = _intersect(sol, pr)
                 if res is not None and abs(res.Volume - esperado) <= 0.03 * esperado:
-                    return res
+                    r = _aceita(res)
+                    if r:
+                        return r
             except Exception:
                 pass
     # Ultimo recurso: placa lisa exatamente no contorno da agua (sem ondas), nunca fora dele.
@@ -1301,9 +1479,16 @@ def tile_solid(rf, tl, mat_id, av=0.0):
         fl = List[DB.CurveLoop]()
         for lp in loc:
             fl.Add(_loop([(q.X, q.Y, q.Z) for q in [W(x, A / 2.0, t) for x, t in lp]]))
-        return DB.GeometryCreationUtilities.CreateExtrusionGeometry(fl, DB.XYZ(n[0], n[1], n[2]), tl.esp, opts)
+        res = _sem_cortes(DB.GeometryCreationUtilities.CreateExtrusionGeometry(fl, DB.XYZ(n[0], n[1], n[2]), tl.esp, opts), cortes)
+        return _aceita(res)
     except Exception:
         return None
+
+
+def _sem_cortes(s, cortes):
+    for c in (cortes or []):
+        s = DB.BooleanOperationsUtils.ExecuteBooleanOperation(s, c, DB.BooleanOperationsType.Difference)
+    return s
 
 
 def _intersect(a, b):
@@ -1345,28 +1530,72 @@ def _shape(doc, sols, name, tag):
     if not DB.DirectShape.IsValidCategoryId(cat, doc):
         cat = DB.ElementId(DB.BuiltInCategory.OST_GenericModel)
     ds = DB.DirectShape.CreateElement(doc, cat)
-    ds.SetShape(sols)
+    ok = List[DB.GeometryObject]()
+    for s in sols:
+        if s_valido(ds, s):
+            ok.Add(s)
+    if ok.Count == 0:
+        doc.Delete(ds.Id)
+        return None
+    ds.SetShape(ok)
     ds.SetName(name)
     set_p(ds, DB.BuiltInParameter.ALL_MODEL_INSTANCE_COMMENTS, tag)
     return ds
 
 
-def build_tiles(doc, roof, faces, tl, tag, av=0.0):
+def s_valido(ds, s):
+    """O Revit aceita esse solido num DirectShape? (solidos de booleanas as vezes nao)."""
+    if s is None:
+        return False
+    try:
+        if isinstance(s, DB.Solid):
+            return s.Volume > 1e-9 and ds.IsValidGeometry(s)
+        return True
+    except Exception:
+        return False
+
+
+def validador(doc):
+    """(funcao que testa um solido, funcao que limpa). Usa um DirectShape provisorio."""
+    sonda = DB.DirectShape.CreateElement(doc, DB.ElementId(DB.BuiltInCategory.OST_GenericModel))
+
+    def limpa():
+        try:
+            doc.Delete(sonda.Id)
+        except Exception:
+            pass
+    return (lambda s: s_valido(sonda, s)), limpa
+
+
+def build_tiles(doc, roof, faces, tl, tag, av=0.0, calhas=None, paredes=None):
+    """'paredes' = tcal.paredes_na_borda(...): a telha e cortada na face delas (nunca entra
+    em platibanda/parede, qualquer que seja o avanco)."""
     mat = material(doc, u"Telha - " + tl.nome, tl.cor)
+    cortes = cortes_telha(faces, av, calhas, paredes) or None
     sols = List[DB.GeometryObject]()
     qty = {}
+    valida, limpa = validador(doc)
+    try:
+        return _build_tiles(doc, faces, tl, tag, av, cortes, mat, sols, qty, valida)
+    finally:
+        limpa()
+
+
+def _build_tiles(doc, faces, tl, tag, av, cortes, mat, sols, qty, valida):
     for rf in faces:
         if rf.nz > 0.9999:
             continue
-        try:
-            s = tile_solid(rf, tl, mat, av)
-        except Exception:
+        s = None
+        for a in (av, 0.0):
             try:
-                s = tile_solid(rf, tl, mat, 0.0)
+                s = tile_solid(rf, tl, mat, a, cortes, valida)
             except Exception:
                 s = None
-        if s is not None and s.Volume > 1e-9:
-            sols.Add(s)
+            if s is not None:
+                break
+        for p in (s or []):
+            if valida(p):
+                sols.Add(p)
         c = tile_count(rf, tl)
         if c:
             key = round(c[0] * 0.3048, 2)
@@ -1448,7 +1677,18 @@ def cap_solid(p0, p1, A, B, tl, H, mat_id):
     return DB.GeometryCreationUtilities.CreateExtrusionGeometry(loops, DB.XYZ(ed[0] / L, ed[1] / L, ed[2] / L), L, opts), L
 
 
-def build_caps(doc, faces, tl, tag):
+def cortes_telha(faces, av, calhas, paredes):
+    """Solidos onde nao pode haver telha nem cumeeira: boca das calhas e paredes altas."""
+    zs = [p[2] for rf in faces for lp in rf.loops for p in lp]
+    cortes = []
+    if calhas:
+        cortes += tcal.recortes_telha(calhas, av, min(zs) - 3.0, max(zs) + 3.0)
+    if paredes:
+        cortes += tcal.recortes_paredes(paredes, min(zs) - 3.0, max(zs) + 3.0)
+    return cortes
+
+
+def build_caps(doc, faces, tl, tag, cortes=None):
     mat = material(doc, u"Telha - " + tl.nome, tl.cor)
     sols = List[DB.GeometryObject]()
     total = 0.0
@@ -1457,6 +1697,16 @@ def build_caps(doc, faces, tl, tag):
         try:
             s, L = cap_solid(p0, p1, A, B, tl, tl.topo(), mat)
         except Exception:
+            continue
+        # a cumeeira/espigao tambem nao entra em parede nem tampa calha
+        for c in cortes or []:
+            try:
+                s2 = DB.BooleanOperationsUtils.ExecuteBooleanOperation(s, c, DB.BooleanOperationsType.Difference)
+                if s2 is not None:
+                    s = s2
+            except Exception:
+                pass
+        if s is None or s.Volume < 1e-9:
             continue
         sols.Add(s)
         total += L
@@ -1489,6 +1739,8 @@ DADOS = [
     ("tes_volume", u"Volume de madeira", "volume", "6b1f6c2a-3d41-4e8b-9a52-0c7e1a9d4f0f", (_G,)),
     ("rufo_comp", u"Comprimento dos rufos", "length", "6b1f6c2a-3d41-4e8b-9a52-0c7e1a9d4f10", (_R,)),
     ("rufo_metragem", u"Metragem do rufo", "length", "6b1f6c2a-3d41-4e8b-9a52-0c7e1a9d4f11", (_G,)),
+    ("calha_comp", u"Comprimento das calhas", "length", "6b1f6c2a-3d41-4e8b-9a52-0c7e1a9d4f12", (_R,)),
+    ("calha_metragem", u"Metragem da calha", "length", "6b1f6c2a-3d41-4e8b-9a52-0c7e1a9d4f13", (_G,)),
 ] + tq.dados_defs()
 
 
@@ -1613,6 +1865,7 @@ def run(doc, roof, prm):
     zref = level.Elevation
     rid = str(idval(roof.Id))
     tl = TELHAS[prm.telha]
+    t = None
     tg = DB.TransactionGroup(doc, u"Telhado completo")
     tg.Start()
     try:
@@ -1621,7 +1874,17 @@ def run(doc, roof, prm):
         t.Start()
         quiet(t)
         faces = read_roof_surface(doc, roof)
-        plans = plan_trusses(faces, prm) if prm.tes_on else []
+        loops_fp, _ = footprint(roof)
+
+        def _paredes_cal():
+            if not getattr(prm, "calha_on", False):
+                return None
+            try:
+                return tcal.paredes_na_borda(doc, loops_fp, faces, max(prm.avanco, 0.0))
+            except Exception:
+                return None
+        calhas = tcal.montar(loops_fp, faces, prm, _paredes_cal())
+        plans = plan_trusses(faces, prm, None, calhas) if prm.tes_on else []
         if prm.tes_on and prm.apoiar_laje and plans:
             tris = slab_tris(doc, roof, faces)
             lift = needed_lift(plans, tris)
@@ -1633,14 +1896,21 @@ def run(doc, roof, prm):
                 faces = read_roof_surface(doc, roof)
                 res["subiu"] = lift
                 tris = slab_tris(doc, roof, faces)
-            plans = plan_trusses(faces, prm, tris)
+                calhas = tcal.montar(loops_fp, faces, prm, _paredes_cal())
+            plans = plan_trusses(faces, prm, tris, calhas)
         gt = glazing_type(doc, prm, hidden_panel(doc, prm).Id)
         roof.ChangeTypeId(gt.Id)
         doc.Regenerate()
+        if calhas:
+            try:
+                tcal.tercas_fora_da_calha(doc, roof, calhas, faces, prm, terca_type(doc, prm))
+                doc.Regenerate()
+            except Exception as ex:
+                res["avisos"].append(u"N\u00e3o consegui tirar a ter\u00e7a da borda de dentro da calha ({}).".format(ex))
         split_cells(doc, roof)
         empty_rect_panels(doc, roof, empty)
         res["tipo"] = name_of(gt)
-        old = old_tiles(doc, roof) + tagged(doc, TAG_RUFO + rid)
+        old = old_tiles(doc, roof) + tagged(doc, TAG_RUFO + rid) + tagged(doc, TAG_CALHA + rid)
         if old:
             doc.Delete(List[DB.ElementId](old))
         try:
@@ -1657,8 +1927,20 @@ def run(doc, roof, prm):
                  "terca_comp": terca_length(roof)}
         res["terca_comp"] = dados["terca_comp"]
         ds = cs = None
+        paredes = []
+        try:
+            paredes = tcal.paredes_na_borda(doc, loops_fp, faces, max(prm.avanco, 0.0))
+            _, sloped_fp = footprint(roof)
+            secas = tcal.bordas_baixas_sem_calha(loops_fp, sloped_fp, paredes, calhas)
+            if secas:
+                res["avisos"].append(
+                    u"{} borda(s) baixa(s) encostada(s) em parede/platibanda SEM calha ({} m): a água vai "
+                    u"bater na parede. Use o botão \"Calha\" para colocar calha nelas.".format(
+                        len(secas), u" + ".join((u"{:.2f}".format(L / M)).replace(u".", u",") for L in secas)))
+        except Exception:
+            paredes = []
         if prm.telha_on:
-            ds, qty = build_tiles(doc, roof, faces, tl, TAG_TELHA + rid, prm.avanco)
+            ds, qty = build_tiles(doc, roof, faces, tl, TAG_TELHA + rid, prm.avanco, calhas, paredes)
             res["telha"] = tl.nome
             res["telhas"] = qty
             dados["telha"] = tl.nome
@@ -1668,7 +1950,8 @@ def run(doc, roof, prm):
             if ds is None:
                 res["avisos"].append(u"N\u00e3o consegui gerar as telhas.")
             if prm.cumeeira:
-                cs, L, pecas = build_caps(doc, faces, tl, TAG_TELHA + rid)
+                cs, L, pecas = build_caps(doc, faces, tl, TAG_TELHA + rid,
+                                          cortes_telha(faces, max(prm.avanco, 0.0), calhas, paredes))
                 res["cumeeira"] = (L, pecas) if cs is not None else None
                 if cs is not None:
                     dados["cumeeira"], dados["pecas_cumeeira"] = L, pecas
@@ -1677,10 +1960,46 @@ def run(doc, roof, prm):
             try:
                 loops, sloped = footprint(roof)
                 topo = tl.topo() if prm.telha_on else 0.0
-                rufos = trf.build(doc, loops, sloped, faces, topo, prm.rufo_aba, prm.rufo_alt, TAG_RUFO + rid)
+                rufos = trf.build(doc, loops, sloped, faces, topo, prm.rufo_aba, prm.rufo_alt, TAG_RUFO + rid,
+                                   calhas)
             except Exception as ex:
                 res["avisos"].append(u"Não consegui gerar os rufos ({}).".format(ex))
         res["rufos"] = [L for _, L in rufos]
+        els_calha = []
+        if calhas:
+            try:
+                mat_c = material_corte_cinza(doc, tcal.MAT_CALHA, (196, 198, 202))
+                est_c = tcal.estilo_cinza(doc)
+                cat = DB.ElementId(DB.BuiltInCategory.OST_GenericModel)
+                for c in calhas:
+                    el = DB.DirectShape.CreateElement(doc, cat)
+                    sl = None
+                    for retas in (False, True):
+                        if retas:
+                            c.ponta0 = c.ponta1 = None      # reserva: pontas retas
+                        try:
+                            ss = tcal.solidos(c, mat_c, est_c)
+                        except Exception:
+                            continue
+                        if ss and all(s_valido(el, s) for s in ss):
+                            sl = List[DB.GeometryObject]()
+                            for s in ss:
+                                sl.Add(s)
+                            break
+                    if sl is None:
+                        doc.Delete(el.Id)
+                        res["avisos"].append(u"Não consegui gerar uma calha ({:.2f} m).".format(c.L / M))
+                        continue
+                    el.SetShape(sl)
+                    el.SetName(tcal.NOME)
+                    set_p(el, DB.BuiltInParameter.ALL_MODEL_INSTANCE_COMMENTS, TAG_CALHA + rid)
+                    els_calha.append((el, c.L))
+            except Exception as ex:
+                res["avisos"].append(u"N\u00e3o consegui gerar as calhas ({}).".format(ex))
+        res["calhas"] = [L for _, L in els_calha]
+        res["apoios"] = sum(tr.apoios for tr, _, _, _, _ in plans)
+        if els_calha:
+            dados["calha_comp"] = sum(res["calhas"])
         if rufos:
             dados["rufo_comp"] = sum(res["rufos"])
         if prm.tes_on:
@@ -1702,6 +2021,12 @@ def run(doc, roof, prm):
         tq.set_group([el for el, _ in rufos], tq.ITEM_RUFOS,
                      u"Chapa galvanizada, aba {} cm + {} cm na parede".format(fmt_cm(prm.rufo_aba), fmt_cm(prm.rufo_alt)),
                      len(rufos), sum(L for _, L in rufos), None)
+        for el, L in els_calha:
+            set_dados(el, {"calha_metragem": L})
+        if els_calha:
+            ic, wc, hc = tcal.tam(prm)
+            tq.set_group([el for el, _ in els_calha], tq.ITEM_CALHAS, tcal.nome_tam(ic),
+                         len(els_calha), sum(L for _, L in els_calha), None)
         n_tercas, _ = tq.mark_tercas(roof, u"Seção {}".format(dados["terca_sec"]))
         res["n_tercas"] = n_tercas
         tauto.save(roof, prm)
@@ -1770,6 +2095,11 @@ def run(doc, roof, prm):
         t.Commit()
         tg.Assimilate()
     except Exception:
+        try:
+            if t is not None and t.HasStarted() and not t.HasEnded():
+                t.RollBack()
+        except Exception:
+            pass
         if tg.HasStarted() and not tg.HasEnded():
             tg.RollBack()
         raise

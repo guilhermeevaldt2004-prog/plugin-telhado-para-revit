@@ -44,7 +44,7 @@
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="Auto"/>
                     </Grid.RowDefinitions>
-                    <TextBlock Grid.Row="0" Text="Avanço da telha além da borda baixa (cm)" VerticalAlignment="Center" Margin="0,0,0,2"/>
+                    <TextBlock Grid.Row="0" Text="Avanço da telha além da borda baixa / por cima da calha (cm)" VerticalAlignment="Center" Margin="0,0,0,2"/>
                     <TextBox Grid.Row="0" Grid.Column="1" x:Name="tb_avanco" Text="10" Margin="0,0,0,2"/>
                     <TextBlock Grid.Row="1" Grid.ColumnSpan="2" TextWrapping="Wrap" Foreground="#777" FontSize="11" Margin="0,0,0,6"
                                Text="A telha passa da última terça e da borda do telhado para a água pingar dentro da calha (no embutido, a calha fica entre o telhado e a platibanda). Use 0 para terminar na borda."/>
@@ -141,6 +141,24 @@
                 <TextBlock Grid.Row="2" Text="Altura subindo na parede (cm)" VerticalAlignment="Center"/>
                 <TextBox Grid.Row="2" Grid.Column="1" x:Name="tb_rufo_alt" Text="20"/>
             </Grid>
+        </GroupBox>
+
+        <GroupBox Header="Calha de alumínio" Padding="8" Margin="0,0,0,10">
+            <StackPanel>
+                <CheckBox x:Name="chk_calha" Content="Colocar calha"/>
+                <StackPanel x:Name="pn_calha" Visibility="Collapsed" Margin="0,6,0,0">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="Tamanho (largura x altura)" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                        <ComboBox Grid.Column="1" x:Name="cb_calha"/>
+                    </Grid>
+                    <TextBlock TextWrapping="Wrap" Foreground="#777" FontSize="11" Margin="0,4,0,0"
+                               Text="Calha reta de alumínio, seção retangular. Depois de gerar, as bordas do telhado ficam laranja: clique nas bordas onde vai calha (ficam selecionadas), clique de novo para tirar e termine em Concluir, na barra de opções do Revit (abaixo da faixa, à esquerda). A calha vai sempre da borda do perímetro para dentro, a telha avança por cima dela o valor do 'Avanço da telha', a terça da borda passa para depois da calha e a tesoura ganha apoio de madeira se a calha ficar no ar."/>
+                </StackPanel>
+            </StackPanel>
         </GroupBox>
 
         <CheckBox x:Name="chk_auto" IsChecked="True" Margin="0,0,0,4"

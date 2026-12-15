@@ -97,6 +97,13 @@ class TelhadoWindow(forms.WPFWindow):
         self.tb_rufo_aba.Text = self.cfg.get_option("rufo_aba", "15")
         self.tb_rufo_alt.Text = self.cfg.get_option("rufo_alt", "20")
         self.chk_auto.IsChecked = self.cfg.get_option("auto", True)
+        for i in range(len(tc.tcal.CALHAS)):
+            self.cb_calha.Items.Add(tc.tcal.nome_tam(i))
+        self.cb_calha.SelectedIndex = min(int(self.cfg.get_option("calha_tam", tc.tcal.PADRAO)), len(tc.tcal.CALHAS) - 1)
+        self.chk_calha.IsChecked = self.cfg.get_option("calha", False)
+        self.chk_calha.Checked += self.on_calha
+        self.chk_calha.Unchecked += self.on_calha
+        self.on_calha(None, None)
         self.chk_rufo.Checked += self.on_rufo
         self.chk_rufo.Unchecked += self.on_rufo
         self.on_rufo(None, None)
@@ -113,6 +120,10 @@ class TelhadoWindow(forms.WPFWindow):
         else:
             self.tx_tipo.Text = (u"Desenhe o per\u00edmetro pela ponta do beiral. As tesouras apoiam a dist\u00e2ncia do "
                                  u"\"Beiral\" para dentro da borda e o banzo superior continua at\u00e9 a ponta.")
+
+    def on_calha(self, sender, args):
+        from System.Windows import Visibility
+        self.pn_calha.Visibility = Visibility.Visible if self.chk_calha.IsChecked else Visibility.Collapsed
 
     def on_rufo(self, sender, args):
         on = bool(self.chk_rufo.IsChecked)
@@ -154,6 +165,8 @@ class TelhadoWindow(forms.WPFWindow):
             prm.rufo_aba = num(self.tb_rufo_aba.Text, u"aba do rufo", 5, 40) * tc.CM
             prm.rufo_alt = num(self.tb_rufo_alt.Text, u"altura do rufo", 5, 50) * tc.CM
             prm.auto = bool(self.chk_auto.IsChecked)
+            prm.calha_on = bool(self.chk_calha.IsChecked)
+            prm.calha_tam = max(0, self.cb_calha.SelectedIndex)
         except ValueError as ex:
             forms.alert(ex.args[0], title=TITLE)
             return
@@ -177,6 +190,8 @@ class TelhadoWindow(forms.WPFWindow):
         self.cfg.rufo_aba = self.tb_rufo_aba.Text
         self.cfg.rufo_alt = self.tb_rufo_alt.Text
         self.cfg.auto = prm.auto
+        self.cfg.calha = prm.calha_on
+        self.cfg.calha_tam = prm.calha_tam
         script.save_config()
         self.params = prm
         self.Close()
@@ -203,6 +218,30 @@ def get_roofs(doc, uidoc):
     return [doc.GetElement(ref.ElementId)]
 
 
+def gerar(doc, uidoc, roof, prm):
+    """Gera o telhado; com calha ligada, deixa a pessoa desenhar os trechos e refaz com eles."""
+    import copy
+    import telhado_auto
+    tcal = tc.tcal
+    p = copy.copy(prm)
+    antigo, _ = telhado_auto.load(roof, tc.Params)
+    existentes = tcal.ler(antigo) if (antigo is not None and p.calha_on) else []
+    tcal.gravar(p, existentes)
+    acao = "novo"
+    if p.calha_on and existentes:
+        acao = tcal.perguntar(len(existentes)) or "manter"
+    if acao == "remover":
+        tcal.gravar(p, [])
+    r = tc.run(doc, roof, p)
+    if not p.calha_on or acao in ("manter", "remover"):
+        return r
+    segs = tcal.desenhar_com_aviso(uidoc, roof, tc.footprint(roof)[0], existentes)
+    if segs is None:
+        return r
+    tcal.gravar(p, segs)
+    return tc.run(doc, roof, p)
+
+
 def main():
     ligar_extras()
     doc = revit.doc
@@ -219,7 +258,7 @@ def main():
     schedule = None
     for roof in roofs:
         try:
-            r = tc.run(doc, roof, prm)
+            r = gerar(doc, uidoc, roof, prm)
         except Exception as ex:
             print(traceback.format_exc())
             lines.append(u"Telhado {}: n\u00e3o alterado ({}).".format(tc.idval(roof.Id), ex))
@@ -254,6 +293,16 @@ def main():
                     len(r["rufos"]), (u"{:.2f}".format(sum(r["rufos"]) * 0.3048)).replace(u".", u",")))
             else:
                 lines.append(u"   Rufos: nenhuma borda encostada em parede mais alta que o telhado.")
+        if prm.calha_on:
+            if r.get("calhas"):
+                t = u"   Calhas de alumínio ({}): {} trecho(s), {} m".format(
+                    tc.tcal.nome_tam(prm.calha_tam), len(r["calhas"]),
+                    (u"{:.2f}".format(sum(r["calhas"]) * 0.3048)).replace(u".", u","))
+                if r.get("apoios"):
+                    t += u"; {} apoio(s) de madeira nas tesouras embaixo da calha".format(r["apoios"])
+                lines.append(t + u".")
+            else:
+                lines.append(u"   Calhas: nenhum trecho desenhado (use o botão \"Calha\" para desenhar depois).")
         if r.get("schedule"):
             schedule = r["schedule"]
         if r["subiu"]:

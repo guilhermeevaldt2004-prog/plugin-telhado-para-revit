@@ -6,6 +6,7 @@ Add-in para **Revit 2025 e 2026** que transforma um telhado desenhado por perím
 - **Telhas**: elemento próprio com as ondas do fabricante (fibrocimento, metálica, termoacústica, cerâmica, concreto), mais cumeeira e espigões;
 - **Tesouras**: famílias de madeira (Howe), com as peças cortadas umas nas outras e apoiadas na laje, quando houver;
 - **Rufos metálicos** (opcional): onde a borda do telhado encosta numa parede mais alta que ele (encosto do telhado de 1 água, oitões junto a platibanda). Cada trecho é um elemento "Rufos metálicos telhas" com a metragem nos parâmetros;
+- **Calhas de alumínio** (opcional): retas, seção retangular (15x10 a 50x25 cm). Depois de gerar, as bordas do telhado ficam azuis: clique nas bordas onde vai calha (ficam selecionadas), clique de novo para tirar e termine em Concluir, na barra de opções do Revit; a calha vai da borda do perímetro para dentro, a telha avança por cima dela, a terça da borda passa para depois da calha e a tesoura ganha apoio de madeira se a calha ficar no ar. O botão **Calha** coloca ou tira calhas, troca o tamanho ou tira as calhas depois;
 - **Tabela "Telhado - Quantitativos"**: telhas (quantidade e área), cumeeira, tesouras por tamanho, terças (quantidade e metros) e rufos (metros), uma linha por item e por telhado, com "-" onde não há valor. Nas quinas, os rufos se encontram e a quina externa recebe chapa de canto.
 
 **Editar depois de pronto:** clique nas telhas (ou em qualquer peça do telhado) e aparece o botão **Editar perímetro do telhado** perto do mouse; ele abre o *Editar contorno*, mude o perímetro e *Concluir*. Telhas, cumeeira, tesouras, rufos e a tabela são refeitos sozinhos, com as opções usadas na primeira vez. Mudar a inclinação ou o deslocamento do telhado também refaz tudo.
@@ -51,7 +52,7 @@ A versão antiga, toda em C#, está no ramo `csharp-antigo`.
 Precisa do .NET 8 SDK.
 
 ```powershell
-.\build\package.ps1 -Version 2.0.1
+.\build\package.ps1 -Version 2.1.0
 ```
 
 O zip sai em `dist\`. O GitHub Actions faz o mesmo a cada push; uma tag `vX.Y.Z` gera a release.

@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Calha de alumínio"
+        SizeToContent="WidthAndHeight" ResizeMode="NoResize"
+        WindowStartupLocation="CenterScreen" ShowInTaskbar="False"
+        FontFamily="Segoe UI" FontSize="12">
+    <StackPanel Margin="16" Width="460">
+        <TextBlock x:Name="tx_info" TextWrapping="Wrap" Margin="0,0,0,10"/>
+        <Grid Margin="0,0,0,10">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+            <TextBlock Text="Tamanho (largura x altura)" VerticalAlignment="Center" Margin="0,0,8,0"/>
+            <ComboBox Grid.Column="1" x:Name="cb_calha"/>
+        </Grid>
+        <TextBlock TextWrapping="Wrap" Foreground="#777" FontSize="11" Margin="0,0,0,12"
+                   Text="As bordas do telhado ficam laranja: clique nas bordas onde vai calha (ficam selecionadas) e clique de novo para tirar; termine em Concluir, na barra de opções do Revit (abaixo da faixa, à esquerda). A calha vai sempre da borda do perímetro para dentro e o telhado é refeito com ela (telha por cima da calha, terça depois da calha e apoio na tesoura)."/>
+        <Button x:Name="btn_add" Content="Colocar / tirar calhas (clicar nas bordas)" Padding="10,5" Margin="0,0,0,6" FontWeight="SemiBold" IsDefault="True"/>
+        <Button x:Name="btn_size" Content="Só trocar o tamanho das calhas" Padding="10,5" Margin="0,0,0,6"/>
+        <Button x:Name="btn_remove" Content="Tirar todas as calhas" Padding="10,5" Margin="0,0,0,6"/>
+        <Button x:Name="btn_cancel" Content="Cancelar" Padding="10,5" IsCancel="True"/>
+    </StackPanel>
+</Window>

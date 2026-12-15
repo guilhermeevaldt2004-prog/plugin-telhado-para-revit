@@ -124,17 +124,26 @@ class _Handler(UI.IExternalEventHandler):
         del _state["pending"][:]
         if not pending or _state["busy"]:
             return
+        try:
+            ativo = uiapp.ActiveUIDocument.Document
+        except Exception:
+            return
         tc = _core_atual()
         msgs = []
         done = set()
         for doc, rid in pending:
+            try:
+                # so o projeto que esta na tela: outro projeto (escondido, vinculado, em
+                # outra operacao) nao pode ser alterado daqui e o Revit da erro
+                if not doc.IsValidObject or doc.IsReadOnly or not doc.Equals(ativo) or doc.IsModifiable:
+                    continue
+            except Exception:
+                continue
             key = (doc.GetHashCode(), str(rid))
             if key in done:
                 continue
             done.add(key)
             try:
-                if not doc.IsValidObject or doc.IsReadOnly:
-                    continue
                 roof = doc.GetElement(rid)
                 if not isinstance(roof, DB.FootPrintRoof):
                     continue
@@ -169,6 +178,8 @@ class _Updater(DB.IUpdater):
             return
         try:
             doc = data.GetDocument()
+            if doc.IsFamilyDocument or doc.IsLinked:
+                return          # familia ou vinculo
             s = DB.ExtensibleStorage.Schema.Lookup(SCHEMA_GUID)
             if s is None:
                 return
