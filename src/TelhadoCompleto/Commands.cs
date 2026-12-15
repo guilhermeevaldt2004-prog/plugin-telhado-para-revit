@@ -40,7 +40,7 @@ namespace TelhadoCompleto
         protected abstract string Script { get; }
 
         public Result Execute(ExternalCommandData commandData, ref string message, ElementSet elements)
-            => ScriptHost.Run(Name, Script, commandData.Application);
+            => Licenca.Garantir() ? ScriptHost.Run(Name, Script, commandData.Application) : Result.Cancelled;
     }
 
     public class CmdTelhadoCompleto : ScriptCommand

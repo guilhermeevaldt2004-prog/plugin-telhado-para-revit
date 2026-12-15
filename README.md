@@ -52,7 +52,7 @@ A versão antiga, toda em C#, está no ramo `csharp-antigo`.
 Precisa do .NET 8 SDK.
 
 ```powershell
-.\build\package.ps1 -Version 2.1.0
+.\build\package.ps1 -Version 2.2.0
 ```
 
 O zip sai em `dist\`. O GitHub Actions faz o mesmo a cada push; uma tag `vX.Y.Z` gera a release.
