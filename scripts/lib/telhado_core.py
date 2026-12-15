@@ -534,17 +534,29 @@ def design_truss(run, prm, zsup=None):
     tr.s_off = sL
     tr.vao = sR - sL
     big = max(z for s, z in up) + 1.0
-    tr.polys.append([(s, z) for s, z in up] + [(s, z) for s, z in reversed(low)])
+    perna = [(s, z) for s, z in up] + [(s, z) for s, z in reversed(low)]
     bc = [(sL - h / 2.0, zb - h / 2.0), (sR + h / 2.0, zb - h / 2.0), (sR + h / 2.0, zbt), (sL - h / 2.0, zbt)]
     bc = clip(clip(bc, -1.0, 0.0, -sA), 1.0, 0.0, sB)
+    if prm.embutido:
+        # Telhado embutido (sem beiral): a linha (banzo inferior) vai inteira ate o final e a
+        # perna e que e cortada, apoiada em cima da linha.
+        perna = clip(perna, 0.0, -1.0, -zbt)
+        if len(perna) >= 3:
+            tr.polys.append(perna)
+        tr.polys.append(bc)
+        cl = cr = None
+        bc = None
+    else:
+        tr.polys.append(perna)
     # Na ponta em que a perna desce ate o apoio, a linha (banzo inferior) para onde encontra a
     # perna: sem a cunha de madeira horizontal correndo por baixo dela ate o final.
     # So na tesoura inteira (beiral dos dois lados); na meia tesoura a linha vai ate o final.
-    cl = _meet(low, zbt, sL, sR) if (left_eave and right_eave) else None
-    cr = _meet(low, zbt, sR, sL) if (left_eave and right_eave) else None
-    if cl is not None and cr is not None and cr - cl > h:
-        bc = clip(clip(bc, -1.0, 0.0, -cl), 1.0, 0.0, cr)
-    tr.polys.append(below_lines(bc, low_l))
+    if bc is not None:
+        cl = _meet(low, zbt, sL, sR) if (left_eave and right_eave) else None
+        cr = _meet(low, zbt, sR, sL) if (left_eave and right_eave) else None
+        if cl is not None and cr is not None and cr - cl > h:
+            bc = clip(clip(bc, -1.0, 0.0, -cl), 1.0, 0.0, cr)
+        tr.polys.append(below_lines(bc, low_l))
     vert = {}
     for i, s in enumerate(full):
         if zat(low, s) - zbt < h:
@@ -1170,6 +1182,30 @@ def extend_eave(poly, t1, av):
     return out
 
 
+def _wave_extrusion(tl, x0, x1, W, d, comp, opts):
+    """Extrusao da telha ondulada com as faces de cima e de baixo em spline (uma face cada)."""
+    p = tl.passo
+    A = tl.altura - tl.esp
+    n = max(4, int(math.ceil((x1 - x0) / p * 8)))
+    xs = [x0 + (x1 - x0) * k / float(n) for k in range(n + 1)]
+    bot = [W(x, A / 2.0 * (1 - math.cos(2 * math.pi * x / p))) for x in xs]
+    top = [W(x, A / 2.0 * (1 - math.cos(2 * math.pi * x / p)) + tl.esp) for x in xs]
+    lt = List[DB.XYZ]()
+    for q in top:
+        lt.Add(q)
+    lb = List[DB.XYZ]()
+    for q in reversed(bot):
+        lb.Add(q)
+    loop = DB.CurveLoop()
+    loop.Append(DB.HermiteSpline.Create(lt, False))
+    loop.Append(DB.Line.CreateBound(top[-1], bot[-1]))
+    loop.Append(DB.HermiteSpline.Create(lb, False))
+    loop.Append(DB.Line.CreateBound(bot[0], top[0]))
+    loops = List[DB.CurveLoop]()
+    loops.Add(loop)
+    return DB.GeometryCreationUtilities.CreateExtrusionGeometry(loops, DB.XYZ(d[0], d[1], d[2]), comp, opts)
+
+
 def tile_solid(rf, tl, mat_id, av=0.0):
     """Solido da telha de uma agua: extrusao do perfil ao longo da descida, recortada no contorno.
     'av' = avanco da telha alem da borda baixa da agua."""
@@ -1193,33 +1229,91 @@ def tile_solid(rf, tl, mat_id, av=0.0):
         return DB.XYZ(O[0] + e[0] * x + n[0] * z + d[0] * t,
                       O[1] + e[1] * x + n[1] * z + d[1] * t,
                       O[2] + e[2] * x + n[2] * z + d[2] * t)
-    loop = DB.CurveLoop()
-    P = [W(x, z, t0 - m) for x, z in prof]
-    clean = [P[0]]
-    for p in P[1:]:
-        if p.DistanceTo(clean[-1]) > 0.9 * MM:
-            clean.append(p)
-    while clean[-1].DistanceTo(clean[0]) <= 0.9 * MM:
-        clean.pop()
-    for i in range(len(clean)):
-        loop.Append(DB.Line.CreateBound(clean[i], clean[(i + 1) % len(clean)]))
-    loops = List[DB.CurveLoop]()
-    loops.Add(loop)
     opts = DB.SolidOptions(mat_id, DB.ElementId.InvalidElementId)
-    sol = DB.GeometryCreationUtilities.CreateExtrusionGeometry(loops, DB.XYZ(d[0], d[1], d[2]), (t1 - t0) + 2 * m, opts)
+    comp = (t1 - t0) + 2 * m
+    largura = (x1 - x0) + 2 * m
+
+    def onda_spline():
+        # Onda como UMA curva suave (spline): a face de cima vira uma superficie so, sem as
+        # dezenas de arestas de cada onda que deixavam a planta baixa toda preta.
+        return _wave_extrusion(tl, x0 - m, x1 + m, lambda x, z: W(x, z, t0 - m), d, comp, opts)
+
+    def onda_linhas():
+        loop = DB.CurveLoop()
+        P = [W(x, z, t0 - m) for x, z in prof]
+        clean = [P[0]]
+        for p in P[1:]:
+            if p.DistanceTo(clean[-1]) > 0.9 * MM:
+                clean.append(p)
+        while clean[-1].DistanceTo(clean[0]) <= 0.9 * MM:
+            clean.pop()
+        for i in range(len(clean)):
+            loop.Append(DB.Line.CreateBound(clean[i], clean[(i + 1) % len(clean)]))
+        loops = List[DB.CurveLoop]()
+        loops.Add(loop)
+        return DB.GeometryCreationUtilities.CreateExtrusionGeometry(loops, DB.XYZ(d[0], d[1], d[2]), comp, opts)
+
+    metodos = ([onda_spline] if tl.perfil == "onda" else []) + [onda_linhas]
     if rect:
-        return sol
-    zs = [p[2] for p in pts]
-    zlo, zhi = min(zs) - 2.0, max(zs) + 1.0
-    pl = List[DB.CurveLoop]()
-    for lp in loc:
-        P3 = [W(x, 0.0, t) for x, t in lp]
-        pl.Add(_loop([(p.X, p.Y, zlo) for p in P3]))
-    prism = DB.GeometryCreationUtilities.CreateExtrusionGeometry(pl, DB.XYZ.BasisZ, zhi - zlo, opts)
+        for f in metodos:
+            try:
+                return f()
+            except Exception:
+                pass
+        return None
+
+    # Agua com recorte: a telha e cortada no contorno. O corte (booleana do Revit) as vezes
+    # falha ou devolve lixo; por isso o resultado e CONFERIDO pela area do contorno e, se nao
+    # bater, tenta outro jeito. A telha nunca pode sair do perimetro do telhado.
+    a_loc = abs(_area2(loc[0])) - sum(abs(_area2(lp)) for lp in loc[1:])
+    def prisma_normal():
+        # corte perpendicular a agua: o mais confiavel com a onda em spline
+        pl = List[DB.CurveLoop]()
+        for lp in loc:
+            pl.Add(_loop([(q.X, q.Y, q.Z) for q in [W(x, -1.0, t) for x, t in lp]]))
+        return DB.GeometryCreationUtilities.CreateExtrusionGeometry(pl, DB.XYZ(n[0], n[1], n[2]), 2.0, opts)
+
+    def prisma_vertical():
+        zs = [p[2] for p in pts]
+        zlo, zhi = min(zs) - 2.0, max(zs) + 1.0
+        pl = List[DB.CurveLoop]()
+        for lp in loc:
+            P3 = [W(x, 0.0, t) for x, t in lp]
+            pl.Add(_loop([(p.X, p.Y, zlo) for p in P3]))
+        return DB.GeometryCreationUtilities.CreateExtrusionGeometry(pl, DB.XYZ.BasisZ, zhi - zlo, opts)
+
+    for f in metodos:
+        try:
+            sol = f()
+        except Exception:
+            continue
+        esperado = sol.Volume * a_loc / (largura * comp)
+        for prisma in (prisma_normal, prisma_vertical):
+            try:
+                res = _intersect(sol, prisma())
+                if res is not None and abs(res.Volume - esperado) <= 0.03 * esperado:
+                    return res
+            except Exception:
+                pass
+    # Ultimo recurso: placa lisa exatamente no contorno da agua (sem ondas), nunca fora dele.
     try:
-        return DB.BooleanOperationsUtils.ExecuteBooleanOperation(sol, prism, DB.BooleanOperationsType.Intersect)
+        A = tl.altura - tl.esp
+        fl = List[DB.CurveLoop]()
+        for lp in loc:
+            fl.Add(_loop([(q.X, q.Y, q.Z) for q in [W(x, A / 2.0, t) for x, t in lp]]))
+        return DB.GeometryCreationUtilities.CreateExtrusionGeometry(fl, DB.XYZ(n[0], n[1], n[2]), tl.esp, opts)
     except Exception:
-        return sol
+        return None
+
+
+def _intersect(a, b):
+    return DB.BooleanOperationsUtils.ExecuteBooleanOperation(a, b, DB.BooleanOperationsType.Intersect)
+
+
+def _area2(lp):
+    """Area com sinal de um contorno [(x, t)]."""
+    k = len(lp)
+    return sum(lp[i][0] * lp[(i + 1) % k][1] - lp[(i + 1) % k][0] * lp[i][1] for i in range(k)) / 2.0
 
 
 def tile_count(rf, tl):

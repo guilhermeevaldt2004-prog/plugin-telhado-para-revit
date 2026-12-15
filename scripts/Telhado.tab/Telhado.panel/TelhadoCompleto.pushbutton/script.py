@@ -18,15 +18,14 @@ def ligar_extras():
     """Garante o botao de editar e a atualizacao automatica, mesmo sem recarregar o pyRevit."""
     try:
         import telhado_auto
-        uid = DB.UpdaterId(__revit__.ActiveAddInId, telhado_auto.UPDATER_GUID)
-        if not DB.UpdaterRegistry.IsUpdaterRegistered(uid):
-            telhado_auto.register(__revit__.ActiveAddInId)
+        telhado_auto = reload(telhado_auto)
+        telhado_auto.register(__revit__.ActiveAddInId)  # sempre: usa a versao mais nova do codigo
     except Exception:
         pass
     try:
         import telhado_botao
-        if not telhado_botao.is_registered():
-            telhado_botao.register(__revit__)
+        telhado_botao = reload(telhado_botao)
+        telhado_botao.register(__revit__)  # sempre: usa a versao mais nova do codigo
     except Exception:
         pass
 

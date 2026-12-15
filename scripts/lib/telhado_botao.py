@@ -167,16 +167,57 @@ class _EditHandler(UI.IExternalEventHandler):
         from System.Collections.Generic import List
         _st["ignore"] = 2
         uidoc.Selection.SetElementIds(List[DB.ElementId]([rid]))
-        for name in EDIT_COMMANDS:
-            cid = UI.RevitCommandId.LookupCommandId(name)
-            if cid is not None and uiapp.CanPostCommand(cid):
-                uiapp.PostCommand(cid)
-                return
-        UI.TaskDialog.Show(u"Telhado completo",
-                           u"O telhado ficou selecionado. Clique em \"Editar contorno\" na faixa Modificar.")
+        # O "Editar perimetro" do telhado nao pode ser postado pela API (CanPostCommand = False).
+        # Entao, quando o Revit mostrar a aba Modificar | Telhados, acionamos o proprio
+        # botao da faixa de opcoes, como se a pessoa tivesse clicado nele.
+        _st["tentativas"] = 0
+        _agendar_clique_faixa()
 
     def GetName(self):
         return "Telhado completo - editar contorno"
+
+
+def _botao_faixa():
+    try:
+        clr.AddReference("AdWindows")
+        from Autodesk.Windows import ComponentManager
+    except Exception:
+        return None, None
+    for tab in ComponentManager.Ribbon.Tabs:
+        if tab.Id != "Modify":
+            continue
+        for p in tab.Panels:
+            if not p.IsVisible:
+                continue
+            for it in p.Source.Items:
+                if str(it.Id or "") in EDIT_COMMANDS:
+                    return ComponentManager.CommandHandler, it
+    return None, None
+
+
+def _agendar_clique_faixa():
+    from System.Windows.Threading import DispatcherTimer
+    t = DispatcherTimer()
+    t.Interval = System.TimeSpan.FromMilliseconds(150)
+
+    def tick(s, a):
+        _st["tentativas"] += 1
+        ok = False
+        try:
+            h, b = _botao_faixa()
+            if h is not None and b is not None and b.IsEnabled and h.CanExecute(b):
+                h.Execute(b)
+                ok = True
+        except Exception:
+            pass
+        if ok or _st["tentativas"] >= 20:
+            t.Stop()
+            if not ok:
+                UI.TaskDialog.Show(u"Telhado completo",
+                                   u"O telhado ficou selecionado. Clique em \"Editar perímetro\" na faixa Modificar.")
+
+    t.Tick += tick
+    t.Start()
 
 
 # ------------------------------------------------------------------ selecao
@@ -220,13 +261,26 @@ def is_registered():
 def register(app):
     """Liga o botao. app = UIApplication (pyRevit) ou UIControlledApplication (add-in).
     Pode ser chamado varias vezes: assina o evento uma vez so por sessao do Revit."""
-    if _st["event"] is None:
-        _st["event"] = UI.ExternalEvent.Create(_EditHandler())
+    # sempre um evento novo: o antigo guardaria o codigo da versao anterior
+    velho = _st["event"]
+    _st["event"] = UI.ExternalEvent.Create(_EditHandler())
+    if velho is not None:
+        try:
+            velho.Dispose()
+        except Exception:
+            pass
     try:
         _st["hwnd"] = app.MainWindowHandle
     except Exception:
         pass
     dom = System.AppDomain.CurrentDomain
+    antigo = dom.GetData(_KEY + ".hide")
+    if antigo is not None and antigo is not hide:
+        try:
+            antigo()
+        except Exception:
+            pass
+    dom.SetData(_KEY + ".hide", hide)
     dom.SetData(_KEY + ".impl", _on_selection)
     if dom.GetData(_KEY + ".assinado") is None:
         app.SelectionChanged += _dispatch

@@ -93,13 +93,38 @@ def load(roof, params_cls):
 
 
 # ------------------------------------------------------------------ evento externo
+def _core_atual():
+    """telhado_core, recarregado do disco se algum arquivo da lib mudou desde a ultima vez
+    (o evento foi registrado quando o Revit abriu; sem isso usaria o codigo daquele momento)."""
+    import os
+    import telhado_core as tc
+    pasta = os.path.dirname(os.path.abspath(__file__))
+    try:
+        mt = max(os.path.getmtime(os.path.join(pasta, f)) for f in os.listdir(pasta) if f.endswith(".py"))
+    except Exception:
+        mt = 0
+    if _state.get("core_mtime") is None:
+        _state["core_mtime"] = mt
+        try:
+            tc = reload(tc)
+        except Exception:
+            pass
+    elif mt > _state["core_mtime"]:
+        _state["core_mtime"] = mt
+        try:
+            tc = reload(tc)
+        except Exception:
+            pass
+    return tc
+
+
 class _Handler(UI.IExternalEventHandler):
     def Execute(self, uiapp):
         pending = list(_state["pending"])
         del _state["pending"][:]
         if not pending or _state["busy"]:
             return
-        import telhado_core as tc
+        tc = _core_atual()
         msgs = []
         done = set()
         for doc, rid in pending:
@@ -175,8 +200,14 @@ class _Updater(DB.IUpdater):
 
 def register(addin_id):
     """Registra o updater (chamar na inicializacao, com o AddInId ativo)."""
-    if _state["event"] is None:
-        _state["event"] = UI.ExternalEvent.Create(_Handler())
+    # sempre um evento novo: o antigo guardaria o codigo da versao anterior
+    velho = _state["event"]
+    _state["event"] = UI.ExternalEvent.Create(_Handler())
+    if velho is not None:
+        try:
+            velho.Dispose()
+        except Exception:
+            pass
     uid = DB.UpdaterId(addin_id, UPDATER_GUID)
     if DB.UpdaterRegistry.IsUpdaterRegistered(uid):
         try:
