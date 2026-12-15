@@ -1,32 +1,57 @@
 # Telhado Completo para Revit
 
-Add-in para **Revit 2021 a 2026** que transforma um telhado desenhado por perímetro em um telhado completo, com três itens separados:
+Add-in para **Revit 2025 e 2026** que transforma um telhado desenhado por perímetro em um telhado completo, com itens separados:
 
 - **Terças**: o telhado vira vidraça inclinada só com montantes;
 - **Telhas**: elemento próprio com as ondas do fabricante (fibrocimento, metálica, termoacústica, cerâmica, concreto), mais cumeeira e espigões;
-- **Tesouras**: famílias de madeira (Howe), com as peças cortadas umas nas outras e apoiadas na laje, quando houver.
+- **Tesouras**: famílias de madeira (Howe), com as peças cortadas umas nas outras e apoiadas na laje, quando houver;
+- **Rufos metálicos** (opcional): onde a borda do telhado encosta numa parede mais alta que ele (encosto do telhado de 1 água, oitões junto a platibanda). Cada trecho é um elemento "Rufos metálicos telhas" com a metragem nos parâmetros;
+- **Tabela "Telhado - Quantitativos"**: telhas (quantidade e área), cumeeira, tesouras por tamanho, terças (quantidade e metros) e rufos (metros), uma linha por item e por telhado, com "-" onde não há valor. Nas quinas, os rufos se encontram e a quina externa recebe chapa de canto.
 
-Não precisa de pyRevit nem de nenhum outro programa.
+**Editar depois de pronto:** clique nas telhas (ou em qualquer peça do telhado) e aparece o botão **Editar perímetro do telhado** perto do mouse; ele abre o *Editar contorno*, mude o perímetro e *Concluir*. Telhas, cumeeira, tesouras, rufos e a tabela são refeitos sozinhos, com as opções usadas na primeira vez. Mudar a inclinação ou o deslocamento do telhado também refaz tudo.
+
+Não precisa de pyRevit: o add-in traz o próprio motor Python (IronPython 2.7.12) e roda os scripts da pasta `scripts/`.
 
 ## Instalar
 
 1. Baixe o `TelhadoCompleto-x.y.z.zip` em [Releases](../../releases).
-2. Feche o Revit, extraia o zip e dê dois cliques em `instalar.bat`.
+2. Extraia o zip e dê dois cliques em `Instalar.bat` (não precisa de administrador).
 3. Abra o Revit: aparece a aba **Telhado** com o botão **Telhado Completo**.
+
+Para remover, use `Desinstalar.bat`.
+
+> Se a versão pyRevit do plugin (`Telhado.extension`) também estiver instalada, remova-a ou desative-a no pyRevit para não ter duas abas iguais.
 
 ## Usar
 
 1. Desenhe um telhado por perímetro, com as inclinações.
 2. Selecione o telhado e clique em **Telhado Completo**.
-3. Escolha telha, terças, tesouras e beiral, e clique em **Gerar**.
+3. Escolha telha, terças, tesouras, beiral e rufos, e clique em **Gerar**. A tabela de quantitativos abre no final.
 
-Para refazer com outros valores, rode de novo no mesmo telhado: as telhas e as tesouras antigas são trocadas. Ctrl+Z desfaz.
+Para refazer com outros valores, rode de novo no mesmo telhado: as peças antigas são trocadas. Ctrl+Z desfaz.
+
+## Estrutura
+
+```
+scripts/
+  Telhado.tab/          botão (script.py + janela .xaml + ícone), mesmo formato do pyRevit
+  lib/                  telhado_core (motor), telhado_rufos, telhado_quant (tabela), telhado_auto (atualização automática)
+  startup.py            liga a atualização automática ao abrir o Revit
+  shim/pyrevit/         substituto mínimo do pyRevit (revit.doc, forms, script)
+src/TelhadoCompleto/    add-in C#: cria a aba e executa os scripts no IronPython
+install/                manifesto .addin e instaladores
+build/package.ps1       compila e monta o zip
+Atualizar.bat           copia scripts/ para o add-in instalado (vale no próximo clique)
+```
+
+A versão antiga, toda em C#, está no ramo `csharp-antigo`.
 
 ## Compilar
 
-Requer o .NET 8 SDK.
+Precisa do .NET 8 SDK.
 
 ```powershell
-.\build.ps1                # todas as versões, gera dist\TelhadoCompleto-<versão>.zip
-.\build.ps1 -Versoes 2026  # só uma
+.\build\package.ps1 -Version 2.0.0
 ```
+
+O zip sai em `dist\`. O GitHub Actions faz o mesmo a cada push; uma tag `vX.Y.Z` gera a release.

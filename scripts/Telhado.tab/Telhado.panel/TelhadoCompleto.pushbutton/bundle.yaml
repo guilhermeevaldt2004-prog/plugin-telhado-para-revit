@@ -1,0 +1,6 @@
+title: "Telhado\nCompleto"
+tooltip: Selecione o telhado desenhado por perimetro. Gera as telhas e as tercas (vidraca inclinada) e as tesouras (familia), com espacamentos e secoes escolhidos na janela.
+author: Guilherme Evaldt
+context: doc-project
+engine:
+  persistent: true

@@ -1,58 +1,117 @@
 using System;
-using System.Reflection;
-using System.Windows.Media;
+using System.Collections.Generic;
+using System.IO;
+using System.Text;
 using System.Windows.Media.Imaging;
+using Autodesk.Revit.Attributes;
+using Autodesk.Revit.DB;
 using Autodesk.Revit.UI;
 
 namespace TelhadoCompleto
 {
-    /// <summary>Ponto de entrada do add-in: cria a aba "Telhado" e o botão na ribbon.</summary>
     public class App : IExternalApplication
     {
-        public const string NomeAba = "Telhado";
+        private const string TabName = "Telhado";
 
         public Result OnStartup(UIControlledApplication app)
         {
-            try { app.CreateRibbonTab(NomeAba); }
-            catch (Autodesk.Revit.Exceptions.ArgumentException) { /* aba já existe */ }
+            try { app.CreateRibbonTab(TabName); }
+            catch { /* a aba já existe (por exemplo, criada por outro add-in) */ }
 
-            RibbonPanel painel = app.CreateRibbonPanel(NomeAba, "Telhado");
-            var botao = new PushButtonData(
-                "TelhadoCompleto",
-                "Telhado\nCompleto",
-                Assembly.GetExecutingAssembly().Location,
-                typeof(TelhadoCommand).FullName)
+            string asm = typeof(App).Assembly.Location;
+            foreach (var group in Buttons.All)
             {
-                ToolTip = "Selecione o telhado desenhado por perímetro. Gera as telhas, as terças (vidraça inclinada) e as tesouras (família).",
-                LongDescription = "Espaçamentos, seções, tipo de telha, beiral e avanço da telha são escolhidos na janela. " +
-                                  "Rodar de novo no mesmo telhado troca as telhas e tesouras antigas.",
-                LargeImage = Icone(32),
-                Image = Icone(16)
-            };
-            painel.AddItem(botao);
+                RibbonPanel panel = CreatePanel(app, group.Key);
+                if (panel == null) continue;
+                foreach (var b in group.Value)
+                    AddButton(panel, asm, b);
+            }
+            ScriptHost.RunStartup(app);
             return Result.Succeeded;
         }
 
         public Result OnShutdown(UIControlledApplication app) => Result.Succeeded;
 
-        static BitmapSource Icone(int tamanho)
+        private static RibbonPanel CreatePanel(UIControlledApplication app, string panelFolder)
         {
-            try
+            string title = ReadYaml(Path.Combine(ScriptHost.ScriptsDir, "Telhado.tab", panelFolder, "bundle.yaml"))
+                .TryGetValue("title", out var t) ? t : panelFolder.Replace(".panel", "");
+            foreach (string name in new[] { title, title + " " })
             {
-                using (var st = Assembly.GetExecutingAssembly().GetManifestResourceStream("TelhadoCompleto.icon.png"))
-                {
-                    var dec = new PngBitmapDecoder(st, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
-                    BitmapSource src = dec.Frames[0];
-                    double k = tamanho / (double)src.PixelWidth;
-                    var bmp = new TransformedBitmap(src, new ScaleTransform(k, k));
-                    bmp.Freeze();
-                    return bmp;
-                }
+                try { return app.CreateRibbonPanel(TabName, name); }
+                catch { /* painel com esse nome já existe nessa aba */ }
             }
-            catch
+            return null;
+        }
+
+        private static void AddButton(RibbonPanel panel, string asm, ButtonDef b)
+        {
+            string dir = Path.GetDirectoryName(Path.Combine(ScriptHost.ScriptsDir, b.Script));
+            var meta = ReadYaml(Path.Combine(dir, "bundle.yaml"));
+            string title = meta.TryGetValue("title", out var t) ? t : b.Name;
+
+            var data = new PushButtonData("TelhadoCompleto_" + b.Name, TwoLines(title), asm, b.CommandClass)
             {
-                return null;
+                AvailabilityClassName = typeof(ProjectDocumentOnly).FullName,
+            };
+            if (meta.TryGetValue("tooltip", out var tip)) data.ToolTip = tip;
+
+            string icon = Path.Combine(dir, "icon.png");
+            if (File.Exists(icon))
+            {
+                data.LargeImage = LoadIcon(icon, 32);
+                data.Image = LoadIcon(icon, 16);
             }
+            panel.AddItem(data);
+        }
+
+        /// <summary>Quebra o título no espaço mais próximo do meio (botão grande de duas linhas).</summary>
+        private static string TwoLines(string title)
+        {
+            int mid = title.Length / 2, best = -1;
+            for (int i = 0; i < title.Length; i++)
+                if (title[i] == ' ' && (best < 0 || Math.Abs(i - mid) < Math.Abs(best - mid)))
+                    best = i;
+            return best < 0 ? title : title.Substring(0, best) + "\n" + title.Substring(best + 1);
+        }
+
+        private static BitmapImage LoadIcon(string path, int size)
+        {
+            var img = new BitmapImage();
+            img.BeginInit();
+            img.UriSource = new Uri(path);
+            img.DecodePixelWidth = size;
+            img.DecodePixelHeight = size;
+            img.CacheOption = BitmapCacheOption.OnLoad;
+            img.EndInit();
+            img.Freeze();
+            return img;
+        }
+
+        /// <summary>Lê as chaves simples "chave: valor" de um bundle.yaml.</summary>
+        private static Dictionary<string, string> ReadYaml(string path)
+        {
+            var d = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            if (!File.Exists(path)) return d;
+            foreach (string raw in File.ReadAllLines(path, Encoding.UTF8))
+            {
+                if (raw.Length == 0 || char.IsWhiteSpace(raw[0])) continue;
+                int i = raw.IndexOf(':');
+                if (i <= 0) continue;
+                string v = raw.Substring(i + 1).Trim().Trim('"', '\'');
+                if (v.Length > 0) d[raw.Substring(0, i).Trim()] = v;
+            }
+            return d;
+        }
+    }
+
+    /// <summary>Botões só ficam ativos em projetos (não no editor de famílias), como o "context: doc-project" do pyRevit.</summary>
+    public class ProjectDocumentOnly : IExternalCommandAvailability
+    {
+        public bool IsCommandAvailable(UIApplication app, CategorySet selectedCategories)
+        {
+            Document doc = app?.ActiveUIDocument?.Document;
+            return doc != null && !doc.IsFamilyDocument;
         }
     }
 }

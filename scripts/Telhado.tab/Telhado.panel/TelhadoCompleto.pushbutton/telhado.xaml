@@ -1,15 +1,22 @@
-<Window x:Class="TelhadoCompleto.UI.TelhadoWindow"
-        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+<?xml version="1.0" encoding="utf-8"?>
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Telhado completo"
         SizeToContent="WidthAndHeight" ResizeMode="NoResize"
         WindowStartupLocation="CenterScreen" ShowInTaskbar="False"
         FontFamily="Segoe UI" FontSize="12">
-    <StackPanel Margin="16" Width="440">
+    <StackPanel Margin="16" Width="900">
         <TextBlock TextWrapping="Wrap" Foreground="#555" Margin="0,0,0,10">
             Desenhe o telhado normal do Revit (por perímetro, com as inclinações) e selecione-o. O plugin gera três itens separados: as terças (o telhado vira vidraça inclinada só com montantes), as telhas (elemento próprio, com as ondas do fabricante) e as tesouras (família).
         </TextBlock>
 
+        <Grid>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*"/>
+            <ColumnDefinition Width="16"/>
+            <ColumnDefinition Width="*"/>
+        </Grid.ColumnDefinitions>
+        <StackPanel Grid.Column="0">
         <GroupBox Header="Tipo de telhado" Padding="8" Margin="0,0,0,10">
             <StackPanel>
                 <ComboBox x:Name="cb_tipo">
@@ -78,6 +85,8 @@
             </Grid>
         </GroupBox>
 
+        </StackPanel>
+        <StackPanel Grid.Column="2">
         <GroupBox Header="Tesouras (família)" Padding="8" Margin="0,0,0,10">
             <Grid>
                 <Grid.ColumnDefinitions>
@@ -114,8 +123,35 @@
             </Grid>
         </GroupBox>
 
+        <GroupBox Header="Rufos metálicos" Padding="8" Margin="0,0,0,10">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="110"/>
+                </Grid.ColumnDefinitions>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+                <CheckBox Grid.Row="0" Grid.ColumnSpan="2" x:Name="chk_rufo" IsChecked="True" Margin="0,0,0,6"
+                          Content="Colocar rufo onde o telhado encosta em parede mais alta"/>
+                <TextBlock Grid.Row="1" Text="Aba sobre a telha (cm)" VerticalAlignment="Center" Margin="0,0,0,6"/>
+                <TextBox Grid.Row="1" Grid.Column="1" x:Name="tb_rufo_aba" Text="15" Margin="0,0,0,6"/>
+                <TextBlock Grid.Row="2" Text="Altura subindo na parede (cm)" VerticalAlignment="Center"/>
+                <TextBox Grid.Row="2" Grid.Column="1" x:Name="tb_rufo_alt" Text="20"/>
+            </Grid>
+        </GroupBox>
+
+        <CheckBox x:Name="chk_auto" IsChecked="True" Margin="0,0,0,4"
+                  Content="Refazer tudo sozinho quando eu editar o perímetro do telhado"/>
+        <TextBlock TextWrapping="Wrap" Foreground="#777" FontSize="11" Margin="0,0,0,12"
+                   Text="Clique nas telhas e use o botão &quot;Editar perímetro do telhado&quot; que aparece perto do mouse; mude o perímetro e Concluir: telhas, cumeeira, tesouras, rufos e a tabela 'Telhado - Quantitativos' são refeitos com estas opções."/>
+
+        </StackPanel>
+        </Grid>
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-            <Button x:Name="btn_ok" Content="Gerar" Padding="20,4" Margin="0,0,6,0" IsDefault="True" FontWeight="SemiBold" Click="OnOk"/>
+            <Button x:Name="btn_ok" Content="Gerar" Padding="20,4" Margin="0,0,6,0" IsDefault="True" FontWeight="SemiBold"/>
             <Button x:Name="btn_cancel" Content="Cancelar" Padding="10,4" IsCancel="True"/>
         </StackPanel>
     </StackPanel>
