@@ -1,6 +1,6 @@
 # Compila o add-in e monta dist\TelhadoCompleto-<versao>.zip pronto para instalar.
 #   pwsh build\package.ps1 [-Version 1.0.0]
-param([string]$Version = '2.2.0')
+param([string]$Version = '2.3.0')
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent $PSScriptRoot
 $proj = Join-Path $repo 'src\TelhadoCompleto\TelhadoCompleto.csproj'

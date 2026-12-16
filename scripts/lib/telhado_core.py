@@ -47,6 +47,8 @@ TAG = u"TELHADO_TESOURA:"
 TAG_TELHA = u"TELHADO_TELHA:"
 TAG_RUFO = u"TELHADO_RUFO:"
 TAG_CALHA = tcal.TAG_CALHA
+TAG_TERCA = u"TELHADO_TERCA:"
+NOME_TERCA = u"Terças do beiral"
 FAM_PREFIX = u"Tesoura - "
 FAM_VAZIO = u"Telhado - Painel vazio"
 PANEL_OCULTO = u"Telhado - painel oculto (ter\u00e7as)"
@@ -118,7 +120,7 @@ class Params(object):
         self.tes_h = 12 * CM
         self.painel = 1.50 * M          # comprimento maximo de painel da tesoura
         self.embutido = False           # telhado embutido em platibanda (sem beiral)
-        self.beiral = 0.0               # da borda do telhado ate o apoio da tesoura
+        self.beiral = 0.0               # tamanho do beiral: do perimetro (limite do predio) para fora
         self.extremidades = True
         self.girar = False
         self.apoiar_laje = True
@@ -131,6 +133,7 @@ class Params(object):
         self.calha_on = False           # calhas de aluminio (trechos desenhados pela pessoa)
         self.calha_tam = tcal.PADRAO    # indice em tcal.CALHAS
         self.calhas = u""               # trechos desenhados (JSON, pontos em pes)
+        self.beirais = u""              # bordas com beiral (JSON, como as calhas)
 
 
 # ---------------------------------------------------------------- utilidades
@@ -591,29 +594,46 @@ def _calha_na_tesoura(tr, run, top, g0, g1, zc, zsup):
         tr.apoios += 1
 
 
-def design_truss(run, prm, zsup=None, gut=None):
+def design_truss(run, prm, zsup=None, gut=None, sup=None):
     """zsup(s): cota do topo da laje embaixo do ponto s (ou None). Com laje, o banzo inferior
-    fica apoiado nela."""
+    fica apoiado nela.
+    sup = (s0, s1): apoios da tesoura (limite do predio = perimetro desenhado) quando o corte
+    'run' veio das faces com beiral. A linha (banzo inferior) vai de apoio a apoio; so a perna
+    passa deles para fora, ate a ponta do beiral."""
     ht, h = prm.terca_h, prm.tes_h
     sA, sB = run[0][0], run[-1][1]
     left_eave = run[0][3] > 1e-3
     right_eave = run[-1][3] < -1e-3
     trim = prm.tes_b / 2.0 + 2 * MM
-    if not left_eave:
-        sA += trim
-    if not right_eave:
-        sB -= trim
-    bl = prm.beiral if left_eave else 0.0
-    br = prm.beiral if right_eave else 0.0
-    if sB - sA < bl + br + 0.4 * M:
+    sL, sR = (sA, sB) if sup is None else (max(sA, sup[0]), min(sB, sup[1]))
+    bl, br = sL - sA, sB - sR
+    if bl < 1 * CM:
+        bl, sL = 0.0, sA
+        if not left_eave:
+            sA += trim
+            sL = sA
+    if br < 1 * CM:
+        br, sR = 0.0, sB
+        if not right_eave:
+            sB -= trim
+            sR = sB
+    # lado 'beiral': a perna passa do apoio; 'reto': borda baixa sem beiral (como no embutido);
+    # 'alto': ponta alta (encosto, agua que sobe ate parede)
+    kl = "beiral" if (bl > 0 and left_eave) else ("reto" if left_eave else "alto")
+    kr = "beiral" if (br > 0 and right_eave) else ("reto" if right_eave else "alto")
+    if sR - sL < 0.4 * M:
         return None
     top = [(p[2] - ht / max(p[4], 0.05), p[3]) for p in run]
     low_l = [(a - h * math.sqrt(1 + b * b), b) for a, b in top]
     up = poly_from_lines(top, sA, sB)
     low = poly_from_lines(low_l, sA, sB)
     ctr = poly_from_lines([(a - 0.5 * h * math.sqrt(1 + b * b), b) for a, b in top], sA, sB)
-    sL, sR = sA + bl, sB - br
-    zb = min(zat(ctr, sL), zat(ctr, sR))
+
+    def z_lado(s, kind):
+        # beiral: o topo da linha encosta embaixo da perna bem no apoio (a linha chega inteira
+        # ate o limite do predio e a perna passa por cima dela para fora)
+        return zat(low, s) - h / 2.0 if kind == "beiral" else zat(ctr, s)
+    zb = min(z_lado(sL, kl), z_lado(sR, kr))
     if zsup is not None:
         n = max(2, int((sR - sL) / (0.25 * M)) + 1)
         zs = [zsup(sL + (sR - sL) * k / float(n - 1)) for k in range(n)]
@@ -636,31 +656,42 @@ def design_truss(run, prm, zsup=None, gut=None):
     tr.vao = sR - sL
     big = max(z for s, z in up) + 1.0
     perna = [(s, z) for s, z in up] + [(s, z) for s, z in reversed(low)]
-    bc = [(sL - h / 2.0, zb - h / 2.0), (sR + h / 2.0, zb - h / 2.0), (sR + h / 2.0, zbt), (sL - h / 2.0, zbt)]
+    # linha (banzo inferior): de apoio a apoio; no lado sem beiral vai ate o final do telhado
+    el = 0.0 if bl > 0 else h / 2.0
+    er = 0.0 if br > 0 else h / 2.0
+    bc = [(sL - el, zb - h / 2.0), (sR + er, zb - h / 2.0), (sR + er, zbt), (sL - el, zbt)]
     bc = clip(clip(bc, -1.0, 0.0, -sA), 1.0, 0.0, sB)
-    if prm.embutido:
-        # Telhado embutido (sem beiral): a linha (banzo inferior) vai inteira ate o final e a
-        # perna e que e cortada, apoiada em cima da linha.
-        perna = clip(perna, 0.0, -1.0, -zbt)
-        if len(perna) >= 3:
-            tr.polys.append(perna)
-        tr.polys.append(bc)
-        cl = cr = None
-        bc = None
+    # perna: no lado sem beiral ela e cortada e apoiada em cima da linha (como no embutido);
+    # no lado com beiral passa inteira por cima da linha ate a ponta
+    corta_l, corta_r = kl != "beiral", kr != "beiral"
+    if corta_l and corta_r:
+        pernas = [clip(perna, 0.0, -1.0, -zbt)]
+    elif not corta_l and not corta_r:
+        pernas = [perna]
     else:
-        tr.polys.append(perna)
-    # Na ponta em que a perna desce ate o apoio, a linha (banzo inferior) para onde encontra a
-    # perna: sem a cunha de madeira horizontal correndo por baixo dela ate o final.
-    # So na tesoura inteira (beiral dos dois lados); na meia tesoura a linha vai ate o final.
-    if bc is not None:
-        cl = _meet(low, zbt, sL, sR) if (left_eave and right_eave) else None
-        cr = _meet(low, zbt, sR, sL) if (left_eave and right_eave) else None
-        if cl is not None and cr is not None and cr - cl > h:
-            bc = clip(clip(bc, -1.0, 0.0, -cl), 1.0, 0.0, cr)
+        pk = max(up, key=lambda p: p[1])[0]
+        pa, pb = clip(perna, 1.0, 0.0, pk), clip(perna, -1.0, 0.0, -pk)
+        if corta_l:
+            pa = clip(pa, 0.0, -1.0, -zbt)
+        else:
+            pb = clip(pb, 0.0, -1.0, -zbt)
+        if len(pa) >= 3 and len(pb) >= 3 and abs(area(pa) + area(pb) - area(perna)) < (1 * CM) ** 2:
+            pernas = [perna]            # o corte nao tirou nada: perna inteira, sem emenda
+        else:
+            pernas = [pa, pb]
+    for p in pernas:
+        if len(p) >= 3 and area(p) > (1 * CM) ** 2:
+            tr.polys.append(p)
+    if corta_l or corta_r:
+        tr.polys.append(bc)
+    else:
         tr.polys.append(below_lines(bc, low_l))
     vert = {}
     for i, s in enumerate(full):
-        if zat(low, s) - zbt < h:
+        gap = zat(low, s) - zbt
+        # no apoio com beiral a perna pode ficar acima da linha (laje embaixo): calco no apoio
+        ponta_beiral = (i == 0 and kl == "beiral") or (i == len(full) - 1 and kr == "beiral")
+        if gap < (1 * CM if ponta_beiral else h):
             continue
         s0, s1 = s - h / 2.0, s + h / 2.0
         if i == 0:
@@ -765,7 +796,7 @@ def stations(fs, O, P, D, prm):
         n = max(1, int(math.ceil((b - a) / prm.tes_esp - 1e-6)))
         pos += [a + (b - a) * i / float(n) for i in range(n + 1)]
     d = prm.tes_b / 2.0 + 2 * MM
-    ends = max(prm.beiral, d)
+    ends = d        # o perimetro e o limite do predio: a 1a tesoura fica junto dele
     out = []
     for p in _dedupe(pos, 5 * CM):
         if abs(p - lo) < 1 * CM:
@@ -781,13 +812,30 @@ def stations(fs, O, P, D, prm):
     return _dedupe(out, 3 * CM)
 
 
-def plan_trusses(faces, prm, tris=None, calhas=None):
+def _apoios(run, runs_o):
+    """Pontas (s0, s1) do trecho do telhado original que mais se sobrepoe ao trecho 'run'
+    das faces com beiral (os apoios ficam no limite do predio)."""
+    a, b = run[0][0], run[-1][1]
+    best = None
+    for r in runs_o:
+        ov = min(b, r[-1][1]) - max(a, r[0][0])
+        if ov > 1 * CM and (best is None or ov > best[0]):
+            best = (ov, r[0][0], r[-1][1])
+    return None if best is None else (best[1], best[2])
+
+
+def plan_trusses(faces, prm, tris=None, calhas=None, big=None):
     """Lista [(Truss, uk, P, D, O)]: P = direcao em que as tesouras se repetem, D = plano da tesoura.
-    tris = triangulos do topo das lajes embaixo (tesouras apoiadas nelas)."""
+    tris = triangulos do topo das lajes embaixo (tesouras apoiadas nelas).
+    big = faces com beiral (mesma ordem de 'faces'): a perna corre nelas ate a ponta do beiral
+    e os apoios ficam nas faces originais (limite do predio)."""
     out = []
     O = faces[0].loops[0][0]
+    if big is not None and all(f is g for f, g in zip(faces, big)):
+        big = None
     for D, fs in face_axes(faces, prm.girar):
         P = (-D[1], D[0])
+        fs_big = [big[faces.index(rf)] for rf in fs] if big is not None else None
         est = stations(fs, O, P, D, prm)
         # calha paralela a tesoura (calha no oitao): a tesoura que cairia dentro da calha vai
         # para logo depois dela, do lado de dentro do telhado
@@ -812,11 +860,539 @@ def plan_trusses(faces, prm, tris=None, calhas=None):
             gut = None
             if calhas:
                 gut = tcal.intervalos_tesoura(calhas, (O[0] + uk * P[0], O[1] + uk * P[1]), D)
-            for run in cut_pieces(fs, O, P, D, uk):
-                tr = design_truss(run, prm, zsup, gut)
+            if fs_big is None:
+                for run in cut_pieces(fs, O, P, D, uk):
+                    tr = design_truss(run, prm, zsup, gut)
+                    if tr is not None:
+                        out.append((tr, uk, P, D, O))
+                continue
+            runs_o = cut_pieces(fs, O, P, D, uk)
+            for run in cut_pieces(fs_big, O, P, D, uk):
+                sup = _apoios(run, runs_o)
+                if sup is None:
+                    continue                # corte so no beiral (fora do predio)
+                tr = design_truss(run, prm, zsup, gut, sup)
                 if tr is not None:
                     out.append((tr, uk, P, D, O))
     return out
+
+
+# ---------------------------------------------------------------- beiral
+# O perimetro desenhado e o limite do predio. Nas bordas escolhidas o telhado passa 'beiral'
+# para fora. O telhado do Revit nao pode crescer (a API nao deixa mudar o croqui nem o
+# beiral de um telhado por perimetro), entao: telhas, cumeeira, calhas e pernas das tesouras
+# usam as faces aumentadas (beiral_faces); as tercas do beiral sao pecas a parte.
+class Beiral(object):
+    def __init__(self, loops_fp, prm):
+        self.b = 0.0 if getattr(prm, "embutido", False) else max(0.0, getattr(prm, "beiral", 0.0) or 0.0)
+        self.bs = []
+        if self.b < 1 * CM:
+            self.b = 0.0
+            return
+        todas = tcal.bordas(loops_fp)
+        ks = set()
+        for b, ta, tb in tcal.ajustar(todas, tcal.ler(prm, "beirais")):
+            if tb - ta > 0.5 * b.L:
+                ks.add(todas.index(b))
+        self.bs = [todas[k] for k in sorted(ks)]
+
+    @property
+    def ativo(self):
+        return self.b > 0 and bool(self.bs)
+
+    def fora(self, p, q, tol=3 * CM):
+        """Normal para fora (planta) se o trecho p-q esta sobre uma borda com beiral; senao None."""
+        if math.hypot(q[0] - p[0], q[1] - p[1]) < 1 * MM:
+            return None
+        for B in self.bs:
+            ok = True
+            for x in (p, q):
+                r = (x[0] - B.a[0], x[1] - B.a[1])
+                t = r[0] * B.d[0] + r[1] * B.d[1]
+                w = r[0] * B.n[0] + r[1] * B.n[1]
+                if abs(w) > tol or t < -tol or t > B.L + tol:
+                    ok = False
+                    break
+            if ok:
+                return (-B.n[0], -B.n[1])
+        return None
+
+    def cruza(self, e, t, tol=3 * CM):
+        """Ponta e (planta) de uma reta na direcao t (planta, unitaria) encostada numa borda com
+        beiral que ela atravessa: quanto a reta anda (em planta) ate a ponta do beiral. 0 se nao."""
+        best = 0.0
+        for B in self.bs:
+            r = (e[0] - B.a[0], e[1] - B.a[1])
+            tt = r[0] * B.d[0] + r[1] * B.d[1]
+            w = r[0] * B.n[0] + r[1] * B.n[1]
+            if abs(w) > tol or tt < -tol or tt > B.L + tol:
+                continue
+            c = -(t[0] * B.n[0] + t[1] * B.n[1])
+            if c > 0.1:
+                best = max(best, (self.b + w) / c)
+        return best
+
+
+class _BeiralCalha(Beiral):
+    """Linha de fora das calhas num telhado com beiral (nao embutido): o perimetro e o limite do
+    predio, entao a calha fica sempre PENDURADA para fora - na ponta do beiral, ou na face da
+    parede na borda sem beiral. Cada borda vai (beiral dela) + largura da calha."""
+
+    def __init__(self, bei, loops_fp, W, prm=None):
+        self.bei, self.W = bei, W
+        self.b = bei.b + W
+        self.bs = tcal.bordas(loops_fp)
+        # bordas que tem calha: so elas ganham a largura da calha. As outras (oitao) ficam na
+        # ponta da telha, senao a calha passa do fim do telhado
+        self.com_calha = []
+        if prm is not None:
+            for B, ta, tb in tcal.ajustar(self.bs, tcal.ler(prm)):
+                if tb - ta > 1 * CM and B not in self.com_calha:
+                    self.com_calha.append(B)
+
+    def _tem_calha(self, p, q, tol=3 * CM):
+        for B in self.com_calha:
+            ok = True
+            for x in (p, q):
+                r = (x[0] - B.a[0], x[1] - B.a[1])
+                t = r[0] * B.d[0] + r[1] * B.d[1]
+                w = r[0] * B.n[0] + r[1] * B.n[1]
+                if abs(w) > tol or t < -tol or t > B.L + tol:
+                    ok = False
+                    break
+            if ok:
+                return True
+        return False
+
+    def tam_borda(self, p, q):
+        com = self.bei.ativo and self.bei.fora(p, q) is not None
+        return (self.bei.b if com else 0.0) + (self.W if self._tem_calha(p, q) else 0.0)
+
+
+def _tam_borda(bei, p, q):
+    f = getattr(bei, "tam_borda", None)
+    return f(p, q) if f is not None else bei.b
+
+
+def _offset_loop(pts, offs, outs):
+    """Laco (planta) com a aresta i (pts[i] -> pts[i+1]) empurrada offs[i] na direcao outs[i].
+    Devolve (pontos novos, S, E): S[i]/E[i] = comeco/fim da aresta i deslocada."""
+    n = len(pts)
+    L = []
+    for i in range(n):
+        a, b = pts[i], pts[(i + 1) % n]
+        dl = math.hypot(b[0] - a[0], b[1] - a[1])
+        L.append(((a[0] + outs[i][0] * offs[i], a[1] + outs[i][1] * offs[i]),
+                  ((b[0] - a[0]) / dl, (b[1] - a[1]) / dl)))
+    S, E, novo = [None] * n, [None] * n, []
+    for i in range(n):
+        j = (i - 1) % n
+        if offs[j] <= 0 and offs[i] <= 0:
+            E[j] = S[i] = pts[i]
+            novo.append(pts[i])
+            continue
+        (p1, d1), (p2, d2) = L[j], L[i]
+        cr = d1[0] * d2[1] - d1[1] * d2[0]
+        if abs(cr) < 0.02:
+            q1 = (pts[i][0] + outs[j][0] * offs[j], pts[i][1] + outs[j][1] * offs[j])
+            q2 = (pts[i][0] + outs[i][0] * offs[i], pts[i][1] + outs[i][1] * offs[i])
+            E[j], S[i] = q1, q2
+            novo.append(q1)
+            if math.hypot(q2[0] - q1[0], q2[1] - q1[1]) > 1 * MM:
+                novo.append(q2)
+        else:
+            t = ((p2[0] - p1[0]) * d2[1] - (p2[1] - p1[1]) * d2[0]) / cr
+            q = (p1[0] + t * d1[0], p1[1] + t * d1[1])
+            E[j] = S[i] = q
+            novo.append(q)
+    return novo, S, E
+
+
+def _area_xy(pts):
+    n = len(pts)
+    return sum(pts[i][0] * pts[(i + 1) % n][1] - pts[(i + 1) % n][0] * pts[i][1] for i in range(n)) / 2.0
+
+
+def _limpa_xy(pts):
+    out = []
+    for p in pts:
+        if not out or math.hypot(p[0] - out[-1][0], p[1] - out[-1][1]) > 1 * MM:
+            out.append((p[0], p[1]))
+    while len(out) > 2 and math.hypot(out[-1][0] - out[0][0], out[-1][1] - out[0][1]) <= 1 * MM:
+        out.pop()
+    return out
+
+
+def _plano_z(rf):
+    n, o = rf.normal, rf.origin
+
+    def z(x, y):
+        return o[2] - (n[0] * (x - o[0]) + n[1] * (y - o[1])) / n[2]
+    return z
+
+
+def beiral_faces(faces, bei):
+    """Faces de baixo com o beiral: cada aresta da face sobre uma borda com beiral vai
+    bei.b para fora, no mesmo plano (espigao, rincao e cumeeira continuam naturalmente).
+    Mesma ordem de 'faces'; face sem beiral volta ela mesma. A face nova guarda .orig e
+    .beiral = [(a, b, fora)] (arestas originais, em planta, que foram empurradas)."""
+    if not bei.ativo:
+        return list(faces)
+    out = []
+    for rf in faces:
+        nf = rf
+        if rf.loops and rf.normal is not None and abs(rf.normal[2]) > 0.02:
+            k0 = max(range(len(rf.loops)), key=lambda k: abs(_area_xy(rf.loops[k])))
+            pts = _limpa_xy(rf.loops[k0])
+            n = len(pts)
+            outs = [bei.fora(pts[i], pts[(i + 1) % n]) for i in range(n)] if n >= 3 else []
+            if any(o is not None for o in outs):
+                offs = [_tam_borda(bei, pts[i], pts[(i + 1) % n]) if outs[i] is not None else 0.0 for i in range(n)]
+                outs = [o or (0.0, 0.0) for o in outs]
+                novo, S, E = _offset_loop(pts, offs, outs)
+                zf = _plano_z(rf)
+                nf = RoofFace()
+                nf.nz, nf.normal, nf.origin = rf.nz, rf.normal, rf.origin
+                nf.loops = [[(x, y, zf(x, y)) for x, y in novo]] + [lp for k, lp in enumerate(rf.loops) if k != k0]
+                nf.tris = list(rf.tris)
+                extra = 0.0
+                nf.beiral = []
+                for i in range(n):
+                    if offs[i] <= 0:
+                        continue
+                    q = [pts[i], pts[(i + 1) % n], E[i], S[i]]
+                    Q = [(x, y, zf(x, y)) for x, y in q]
+                    nf.tris.append((Q[0], Q[1], Q[2]))
+                    nf.tris.append((Q[0], Q[2], Q[3]))
+                    extra += abs(_area_xy(q))
+                    nf.beiral.append((pts[i], pts[(i + 1) % n], outs[i]))
+                nf.area = rf.area + extra / max(rf.nz, 0.05)
+                nf.orig = rf
+        out.append(nf)
+    return out
+
+
+def beiral_calhas(bei, loops_fp, prm):
+    """Perimetro com o beiral (para as calhas) e os trechos de calha gravados levados para a
+    ponta do beiral. Sem beiral: o perimetro e os trechos como estao."""
+    segs = tcal.ler(prm)
+    if not bei.ativo:
+        return loops_fp, segs
+    loops_big, arestas = [], []
+    for lp in loops_fp:
+        pts = _limpa_xy(lp)
+        n = len(pts)
+        if n < 3:
+            continue
+        outs = [bei.fora(pts[i], pts[(i + 1) % n], 2 * MM) for i in range(n)]
+        offs = [_tam_borda(bei, pts[i], pts[(i + 1) % n]) if outs[i] is not None else 0.0 for i in range(n)]
+        outs = [o or (0.0, 0.0) for o in outs]
+        novo, S, E = _offset_loop(pts, offs, outs)
+        loops_big.append(novo)
+        for i in range(n):
+            arestas.append((pts[i], pts[(i + 1) % n], S[i], E[i], offs[i], outs[i]))
+    bs = tcal.bordas(loops_fp)
+    out = []
+    for seg in segs:
+        hits = tcal.ajustar(bs, [seg])
+        if not hits:
+            out.append(seg)
+            continue
+        B, ta, tb = hits[0]
+        ar = None
+        for a in arestas:
+            if tcal._mesmo(a[0], B.a) and tcal._mesmo(a[1], B.b):
+                ar = a
+                break
+        if ar is None:
+            out.append(seg)
+            continue
+        _, _, S, E, off, fo = ar
+        if ta < 1 * CM and tb > B.L - 1 * CM:
+            out.append((S[0], S[1], E[0], E[1]))          # borda inteira: a do beiral inteira
+        else:
+            p, q = B.ponto(ta), B.ponto(tb)
+            out.append((p[0] + fo[0] * off, p[1] + fo[1] * off, q[0] + fo[0] * off, q[1] + fo[1] * off))
+    return loops_big, out
+
+
+def calhas_do_telhado(doc, loops_fp, faces, prm, bei):
+    """Calhas do telhado. Telhado com beiral (nao embutido): a calha fica PENDURADA NA PONTA do
+    madeiramento - da ponta do beiral (ou da face da parede, na borda sem beiral) para fora, e a
+    telha passa por cima dela o avanco. Embutido: do perimetro para dentro, junto da platibanda.
+    c.beiral = True nas penduradas para fora."""
+    if not getattr(prm, "calha_on", False):
+        return []
+    fora = not getattr(prm, "embutido", False)
+    if fora:
+        _, W, _ = tcal.tam(prm)
+        bc = _BeiralCalha(bei, loops_fp, W, prm)    # borda de fora de cada calha
+        fc = beiral_faces(faces, bc)
+        lc, sc = beiral_calhas(bc, loops_fp, prm)
+    else:
+        bc, fc = bei, faces
+        lc, sc = loops_fp, tcal.ler(prm)
+    try:
+        par = tcal.paredes_na_borda(doc, lc, fc, max(prm.avanco, 0.0))
+    except Exception:
+        par = None
+    calhas = tcal.montar(lc, fc, prm, par, sc)
+    for c in calhas or []:
+        c.beiral = fora                 # pendurada fora do perimetro: nao corta madeira nem telha
+    return calhas
+
+
+def marcar_calhas_beiral(calhas, bei, desloc=None):
+    """c.beiral = True na calha que esta na ponta de um beiral (borda de fora 'desloc' alem
+    do perimetro)."""
+    desloc = bei.b if desloc is None else desloc
+    for c in calhas or []:
+        c.beiral = False
+        if not bei.ativo:
+            continue
+        m = (c.p0[0] + c.a[0] * c.L / 2.0 + c.n[0] * desloc, c.p0[1] + c.a[1] * c.L / 2.0 + c.n[1] * desloc)
+        p = (m[0] - c.a[0] * 1 * CM, m[1] - c.a[1] * 1 * CM)
+        q = (m[0] + c.a[0] * 1 * CM, m[1] + c.a[1] * 1 * CM)
+        c.beiral = bei.fora(p, q) is not None
+    return calhas
+
+
+def _intervalos_reta(poly, a, d, m, o):
+    """Trechos (u0, u1) da reta a + d*u + m*o (planta) dentro do poligono."""
+    us = []
+    n = len(poly)
+    for i in range(n):
+        P, Q = poly[i], poly[(i + 1) % n]
+        fP = (P[0] - a[0]) * m[0] + (P[1] - a[1]) * m[1] - o
+        fQ = (Q[0] - a[0]) * m[0] + (Q[1] - a[1]) * m[1] - o
+        if (fP > 0) != (fQ > 0):
+            t = fP / (fP - fQ)
+            X = (P[0] + t * (Q[0] - P[0]), P[1] + t * (Q[1] - P[1]))
+            us.append((X[0] - a[0]) * d[0] + (X[1] - a[1]) * d[1])
+    us.sort()
+    return [(us[k], us[k + 1]) for k in range(0, len(us) - 1, 2) if us[k + 1] - us[k] > 5 * CM]
+
+
+def _barra_terca(p, q, nrm, b, h, opts):
+    """Solido da terca de p a q (no plano do telhado = topo da terca), secao b x h embaixo."""
+    v = (q[0] - p[0], q[1] - p[1], q[2] - p[2])
+    L = math.sqrt(_dot(v, v))
+    t = _norm(v)
+    w = _norm(_cross(nrm, t))
+    cs = [(p[0] + w[0] * sw * b / 2.0 - nrm[0] * dh, p[1] + w[1] * sw * b / 2.0 - nrm[1] * dh,
+           p[2] + w[2] * sw * b / 2.0 - nrm[2] * dh) for sw, dh in ((1, 0.0), (-1, 0.0), (-1, h), (1, h))]
+    loops = List[DB.CurveLoop]()
+    loops.Add(_loop(cs))
+    return DB.GeometryCreationUtilities.CreateExtrusionGeometry(loops, DB.XYZ(*t), L, opts)
+
+
+def _face_do_ponto(faces, x, y, z, tol=3 * CM):
+    best = None
+    for rf in faces:
+        if rf.normal is None or abs(rf.normal[2]) < 0.02 or not rf.loops:
+            continue
+        dz = abs(_plano_z(rf)(x, y) - z)
+        if dz > tol:
+            continue
+        poly = max(rf.loops, key=lambda lp: abs(_area_xy(lp)))
+        if not tcal._inside([[(p[0], p[1]) for p in poly]], x, y):
+            continue
+        if best is None or dz < best[0]:
+            best = (dz, rf)
+    return best[1] if best else None
+
+
+def tercas_beiral(doc, roof, faces, big, bei, prm, calhas):
+    """Tercas que o beiral pede (pecas a parte, o telhado do Revit nao cresce):
+      * as tercas que chegam numa borda com beiral (oitao) continuam ate a ponta do beiral;
+      * na faixa do beiral junto da borda baixa: terca na ponta (ou logo depois da calha) e as
+        do meio, se a faixa for maior que o espacamento.
+    Devolve (solidos, [(p, q)] = eixos no plano do telhado)."""
+    if not bei.ativo:
+        return [], []
+    barras = []
+    mlin = []
+    try:
+        grids = list(roof.CurtainGrids)
+    except Exception:
+        grids = []
+    for g in grids:
+        for mid in g.GetMullionIds():
+            m = doc.GetElement(mid)
+            try:
+                c = m.LocationCurve
+                p, q = c.GetEndPoint(0), c.GetEndPoint(1)
+            except Exception:
+                continue
+            mlin.append(((p.X, p.Y, p.Z), (q.X, q.Y, q.Z), m))
+    # face com beiral de cada face original (para a terca prolongada nao sair da propria agua)
+    grande = {}
+    for nf in big:
+        grande[id(getattr(nf, "orig", nf))] = nf
+
+    def _cabe(rf, e, th, ext):
+        """Quanto da reta e + th*s (0..ext) fica dentro da agua 'rf' com o beiral. No canto de
+        um telhado de 4 aguas a terca da borda chega no espigao: alem dali e a outra agua."""
+        nf = grande.get(id(rf), rf)
+        if not nf.loops or rf.normal is None:
+            return ext
+        poly = [[(p_[0], p_[1]) for p_ in max(nf.loops, key=lambda lp: abs(_area_xy(lp)))]]
+        dn = math.hypot(rf.normal[0], rf.normal[1])
+        if dn < 1e-6:
+            return ext
+        dn = (rf.normal[0] / dn * 1 * CM, rf.normal[1] / dn * 1 * CM)
+
+        def ok(s):
+            x, y = e[0] + th[0] * s, e[1] + th[1] * s
+            return tcal._inside(poly, x + dn[0], y + dn[1]) or tcal._inside(poly, x - dn[0], y - dn[1])
+        if ok(ext - 1 * MM):
+            return ext
+        a_, b_ = 0.0, ext
+        while b_ - a_ > 5 * MM:
+            m_ = (a_ + b_) / 2.0
+            if ok(m_):
+                a_ = m_
+            else:
+                b_ = m_
+        return a_
+
+    # 1) tercas que terminam numa borda com beiral: continuam ate a ponta
+    def _topo(m, x, y):
+        """Topo (z) da terca original m na vertical de (x, y), ou None."""
+        try:
+            ss = list(_solids(m.get_Geometry(DB.Options())))
+        except Exception:
+            return None
+        ln = DB.Line.CreateBound(DB.XYZ(x, y, -10000.0), DB.XYZ(x, y, 10000.0))
+        zs = []
+        for s in ss:
+            try:
+                r = s.IntersectWithCurve(ln, DB.SolidCurveIntersectionOptions())
+            except Exception:
+                continue
+            for i in range(r.SegmentCount):
+                c = r.GetCurveSegment(i)
+                zs += [c.GetEndPoint(0).Z, c.GetEndPoint(1).Z]
+        return max(zs) if zs else None
+
+    for p, q, mel in mlin:
+        for e, o in ((p, q), (q, p)):
+            v = (e[0] - o[0], e[1] - o[1], e[2] - o[2])
+            Lh = math.hypot(v[0], v[1])
+            if Lh < 1 * CM:
+                continue
+            th = (v[0] / Lh, v[1] / Lh)
+            ext = bei.cruza(e, th)
+            if ext < 1 * CM:
+                continue
+            k = ext / Lh
+            f = (e[0] + v[0] * k, e[1] + v[1] * k, e[2] + v[2] * k)
+            # agua da terca: na cumeeira ha duas tercas (uma de cada agua) no mesmo eixo; cada
+            # prolongamento segue a inclinacao da SUA terca, senao fura a telha da outra agua
+            cands = []
+            for sh in (2 * CM, -2 * CM):
+                x = e[0] - th[0] * 5 * CM - th[1] * sh
+                y = e[1] - th[1] * 5 * CM + th[0] * sh
+                r_ = _face_do_ponto(faces, x, y, e[2] - v[2] / Lh * 5 * CM)
+                if r_ is not None and all(r_ is not c_[0] for c_ in cands):
+                    cands.append((r_, sh))
+            if not cands:
+                r_ = _face_do_ponto(faces, e[0] - th[0] * 5 * CM, e[1] - th[1] * 5 * CM, e[2] - v[2] / Lh * 5 * CM)
+                if r_ is not None:
+                    cands.append((r_, 0.0))
+            if not cands:
+                continue
+            rf, shf = cands[0]
+            if len(cands) > 1 and mel is not None:
+                back = min(20 * CM, Lh / 2.0)
+                best = None
+                for r_, sh in cands:
+                    x = e[0] - th[0] * back - th[1] * sh
+                    y = e[1] - th[1] * back + th[0] * sh
+                    zt = _topo(mel, x, y)
+                    err = abs(zt - _plano_z(r_)(x, y)) if zt is not None else 1e9
+                    if best is None or err < best[0]:
+                        best = (err, r_, sh)
+                rf, shf = best[1], best[2]
+            ext2 = _cabe(rf, e, th, ext)
+            if ext2 < 1 * CM:
+                continue
+            if ext2 < ext - 1 * MM:
+                k = ext2 / Lh
+                f = (e[0] + v[0] * k, e[1] + v[1] * k, e[2] + v[2] * k)
+            e2 = e
+            if len(cands) > 1 and shf:
+                # em cima da cumeeira: a peca fica toda do lado da sua agua (meia largura para
+                # dentro), senao a metade que passa da cumeeira sai por cima da telha da outra agua
+                sg = 1.0 if shf > 0 else -1.0
+                dx, dy = -th[1] * sg * prm.terca_b / 2.0, th[0] * sg * prm.terca_b / 2.0
+                zf_ = _plano_z(rf)
+                e2 = (e[0] + dx, e[1] + dy, zf_(e[0] + dx, e[1] + dy))
+                f = (f[0] + dx, f[1] + dy, zf_(f[0] + dx, f[1] + dy))
+            barras.append((e2, f, rf.normal))
+    # 2) faixa do beiral junto das bordas horizontais (beiral da borda baixa)
+    for nf in big:
+        for a, b, fo in getattr(nf, "beiral", []):
+            zf = _plano_z(nf)
+            if abs(zf(*a) - zf(*b)) > 1 * CM:
+                continue                    # borda inclinada (oitao): so o prolongamento de cima
+            L = math.hypot(b[0] - a[0], b[1] - a[1])
+            d = ((b[0] - a[0]) / L, (b[1] - a[1]) / L)
+            nz = max(nf.nz, 0.05)
+            # terca de fora ja existente nessa agua (a da borda, se houver)
+            d0 = None
+            for p, q, _m in mlin:
+                t = (q[0] - p[0], q[1] - p[1])
+                Lt = math.hypot(t[0], t[1])
+                if Lt < 1 * CM or abs((t[0] * d[1] - t[1] * d[0]) / Lt) > 0.01:
+                    continue
+                mx, my, mz = (p[0] + q[0]) / 2.0, (p[1] + q[1]) / 2.0, (p[2] + q[2]) / 2.0
+                if abs(zf(mx, my) - mz) > 2 * CM:
+                    continue
+                u = (mx - a[0]) * d[0] + (my - a[1]) * d[1]
+                w = (mx - a[0]) * fo[0] + (my - a[1]) * fo[1]
+                if -Lt / 2.0 - 1 * CM <= u <= L + Lt / 2.0 + 1 * CM and -3.0 * prm.terca_esp <= w <= 3 * CM:
+                    d0 = w if d0 is None else max(d0, w)
+            if d0 is None:
+                d0 = 0.0
+            # calha na ponta deste beiral: a terca da ponta fica logo depois dela
+            wc = 0.0
+            for c in calhas or []:
+                if not getattr(c, "beiral", False) or abs(c.a[0] * d[1] - c.a[1] * d[0]) > 0.03:
+                    continue
+                r = (c.p0[0] - a[0], c.p0[1] - a[1])
+                if abs(r[0] * fo[0] + r[1] * fo[1] - bei.b) < 3 * CM:
+                    wc = max(wc, c.W + 1 * CM)
+            o_tip = bei.b - wc - prm.terca_b / 2.0 * nz
+            esp = prm.terca_esp * nz
+            pos = []
+            if getattr(prm, "terca_bordas", True):
+                if o_tip - d0 > prm.terca_b * nz:
+                    n = max(1, int(math.ceil((o_tip - d0) / esp - 1e-6)))
+                    pos = [d0 + (o_tip - d0) * k / float(n) for k in range(1, n + 1)]
+            else:
+                k = 1
+                while d0 + k * esp < o_tip + 1 * MM:
+                    pos.append(d0 + k * esp)
+                    k += 1
+            poly = max(nf.loops, key=lambda lp: abs(_area_xy(lp)))
+            poly = [(x, y) for x, y, z in poly]
+            for o in pos:
+                for u0, u1 in _intervalos_reta(poly, a, d, fo, o):
+                    P = [(a[0] + d[0] * u + fo[0] * o, a[1] + d[1] * u + fo[1] * o) for u in (u0, u1)]
+                    barras.append(((P[0][0], P[0][1], zf(*P[0])), (P[1][0], P[1][1], zf(*P[1])), nf.normal))
+    if not barras:
+        return [], []
+    mat = material(doc, MAT_MADEIRA, (170, 122, 74))
+    opts = DB.SolidOptions(mat, DB.ElementId.InvalidElementId)
+    sols, linhas = [], []
+    for p, q, nrm in barras:
+        try:
+            sols.append(_barra_terca(p, q, nrm, prm.terca_b, prm.terca_h, opts))
+            linhas.append((p, q))
+        except Exception:
+            pass
+    return sols, linhas
 
 
 # ---------------------------------------------------------------- laje embaixo
@@ -1875,16 +2451,18 @@ def run(doc, roof, prm):
         quiet(t)
         faces = read_roof_surface(doc, roof)
         loops_fp, _ = footprint(roof)
+        # beiral: faces aumentadas (telhas, cumeeira, calhas, pernas); 'faces' = limite do predio
+        bei = Beiral(loops_fp, prm)
+        big = beiral_faces(faces, bei)
+        loops_cal = beiral_calhas(bei, loops_fp, prm)[0]     # perimetro com o beiral
 
-        def _paredes_cal():
-            if not getattr(prm, "calha_on", False):
-                return None
-            try:
-                return tcal.paredes_na_borda(doc, loops_fp, faces, max(prm.avanco, 0.0))
-            except Exception:
-                return None
-        calhas = tcal.montar(loops_fp, faces, prm, _paredes_cal())
-        plans = plan_trusses(faces, prm, None, calhas) if prm.tes_on else []
+        def _calhas():
+            c = calhas_do_telhado(doc, loops_fp, faces, prm, bei)
+            # calha pendurada na ponta do beiral fica fora do madeiramento e da telha: so as
+            # calhas de dentro cortam tesoura, terca e telha
+            return c, [x for x in c if not getattr(x, "beiral", False)]
+        calhas, cal_dentro = _calhas()
+        plans = plan_trusses(faces, prm, None, cal_dentro, big) if prm.tes_on else []
         if prm.tes_on and prm.apoiar_laje and plans:
             tris = slab_tris(doc, roof, faces)
             lift = needed_lift(plans, tris)
@@ -1894,23 +2472,25 @@ def run(doc, roof, prm):
                 p.Set(p.AsDouble() + lift)
                 doc.Regenerate()
                 faces = read_roof_surface(doc, roof)
+                big = beiral_faces(faces, bei)
                 res["subiu"] = lift
                 tris = slab_tris(doc, roof, faces)
-                calhas = tcal.montar(loops_fp, faces, prm, _paredes_cal())
-            plans = plan_trusses(faces, prm, tris, calhas)
+                calhas, cal_dentro = _calhas()
+            plans = plan_trusses(faces, prm, tris, cal_dentro, big)
         gt = glazing_type(doc, prm, hidden_panel(doc, prm).Id)
         roof.ChangeTypeId(gt.Id)
         doc.Regenerate()
-        if calhas:
+        if cal_dentro:
             try:
-                tcal.tercas_fora_da_calha(doc, roof, calhas, faces, prm, terca_type(doc, prm))
+                tcal.tercas_fora_da_calha(doc, roof, cal_dentro, faces, prm, terca_type(doc, prm))
                 doc.Regenerate()
             except Exception as ex:
                 res["avisos"].append(u"N\u00e3o consegui tirar a ter\u00e7a da borda de dentro da calha ({}).".format(ex))
         split_cells(doc, roof)
         empty_rect_panels(doc, roof, empty)
         res["tipo"] = name_of(gt)
-        old = old_tiles(doc, roof) + tagged(doc, TAG_RUFO + rid) + tagged(doc, TAG_CALHA + rid)
+        old = (old_tiles(doc, roof) + tagged(doc, TAG_RUFO + rid) + tagged(doc, TAG_CALHA + rid) +
+               tagged(doc, TAG_TERCA + rid))
         if old:
             doc.Delete(List[DB.ElementId](old))
         try:
@@ -1918,29 +2498,55 @@ def run(doc, roof, prm):
             ensure_params(doc)
         except Exception as ex:
             res["avisos"].append(u"N\u00e3o consegui criar os par\u00e2metros de dados ({}).".format(ex))
-        A = sum(rf.area for rf in faces)
-        Ap = sum(rf.area * rf.nz for rf in faces)
+        # tercas do beiral (pecas a parte: prolongamento no oitao e as da faixa do beiral)
+        el_tb, lin_tb = None, []
+        if bei.ativo:
+            try:
+                sols_tb, lin_tb = tercas_beiral(doc, roof, faces, big, bei, prm, cal_dentro)
+                if sols_tb:
+                    el_tb = DB.DirectShape.CreateElement(doc, DB.ElementId(DB.BuiltInCategory.OST_GenericModel))
+                    sl = List[DB.GeometryObject]()
+                    for s in sols_tb:
+                        if s_valido(el_tb, s):
+                            sl.Add(s)
+                    if sl.Count:
+                        el_tb.SetShape(sl)
+                        el_tb.SetName(NOME_TERCA)
+                        set_p(el_tb, DB.BuiltInParameter.ALL_MODEL_INSTANCE_COMMENTS, TAG_TERCA + rid)
+                    else:
+                        doc.Delete(el_tb.Id)
+                        el_tb, lin_tb = None, []
+            except Exception as ex:
+                el_tb, lin_tb = None, []
+                res["avisos"].append(u"Não consegui gerar as terças do beiral ({}).".format(ex))
+        res["beiral"] = (bei.b, len(bei.bs)) if bei.ativo else None
+        A = sum(rf.area for rf in big)
+        Ap = sum(rf.area * rf.nz for rf in big)
         incl = slope_text(roof)
         res["area"], res["area_planta"] = A, Ap
+        comp_tb = sum(math.sqrt(sum((q[k] - p[k]) ** 2 for k in range(3))) for p, q in lin_tb)
         dados = {"area": A, "area_planta": Ap, "inclinacao": incl,
                  "terca_sec": u"{}x{} cm".format(fmt_cm(prm.terca_b), fmt_cm(prm.terca_h)),
-                 "terca_comp": terca_length(roof)}
+                 "terca_comp": terca_length(roof) + comp_tb}
         res["terca_comp"] = dados["terca_comp"]
         ds = cs = None
         paredes = []
         try:
-            paredes = tcal.paredes_na_borda(doc, loops_fp, faces, max(prm.avanco, 0.0))
+            av0 = max(prm.avanco, 0.0)
+            paredes_o = tcal.paredes_na_borda(doc, loops_fp, faces, av0)
+            paredes = tcal.paredes_na_borda(doc, loops_cal, big, av0) if bei.ativo else paredes_o
             _, sloped_fp = footprint(roof)
-            secas = tcal.bordas_baixas_sem_calha(loops_fp, sloped_fp, paredes, calhas)
+            secas = tcal.bordas_baixas_sem_calha(loops_fp, sloped_fp, paredes_o, calhas)
             if secas:
                 res["avisos"].append(
                     u"{} borda(s) baixa(s) encostada(s) em parede/platibanda SEM calha ({} m): a água vai "
-                    u"bater na parede. Use o botão \"Calha\" para colocar calha nelas.".format(
+                    u"bater na parede. Rode o \"Telhado completo\" com \"Colocar calha\" marcado e "
+                    u"escolha essas bordas.".format(
                         len(secas), u" + ".join((u"{:.2f}".format(L / M)).replace(u".", u",") for L in secas)))
         except Exception:
             paredes = []
         if prm.telha_on:
-            ds, qty = build_tiles(doc, roof, faces, tl, TAG_TELHA + rid, prm.avanco, calhas, paredes)
+            ds, qty = build_tiles(doc, roof, big, tl, TAG_TELHA + rid, prm.avanco, cal_dentro, paredes)
             res["telha"] = tl.nome
             res["telhas"] = qty
             dados["telha"] = tl.nome
@@ -1950,8 +2556,8 @@ def run(doc, roof, prm):
             if ds is None:
                 res["avisos"].append(u"N\u00e3o consegui gerar as telhas.")
             if prm.cumeeira:
-                cs, L, pecas = build_caps(doc, faces, tl, TAG_TELHA + rid,
-                                          cortes_telha(faces, max(prm.avanco, 0.0), calhas, paredes))
+                cs, L, pecas = build_caps(doc, big, tl, TAG_TELHA + rid,
+                                          cortes_telha(big, max(prm.avanco, 0.0), cal_dentro, paredes))
                 res["cumeeira"] = (L, pecas) if cs is not None else None
                 if cs is not None:
                     dados["cumeeira"], dados["pecas_cumeeira"] = L, pecas
@@ -2027,7 +2633,8 @@ def run(doc, roof, prm):
             ic, wc, hc = tcal.tam(prm)
             tq.set_group([el for el, _ in els_calha], tq.ITEM_CALHAS, tcal.nome_tam(ic),
                          len(els_calha), sum(L for _, L in els_calha), None)
-        n_tercas, _ = tq.mark_tercas(roof, u"Seção {}".format(dados["terca_sec"]))
+        n_tercas, _ = tq.mark_tercas(roof, u"Seção {}".format(dados["terca_sec"]),
+                                     [(el_tb, p, q) for p, q in lin_tb] if el_tb is not None else None)
         res["n_tercas"] = n_tercas
         tauto.save(roof, prm)
         sl = [s * 100.0 for s in roof_slopes(roof)]

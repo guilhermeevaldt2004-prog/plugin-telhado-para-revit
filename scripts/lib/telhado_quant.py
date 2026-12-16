@@ -90,9 +90,18 @@ def set_group(elements, item, desc, qtd=None, comp_ft=None, area_ft2=None):
             clear_q(el)
 
 
-def mark_tercas(roof, desc):
+def _chave(d, p):
+    if d.Z < -1e-9 or (abs(d.Z) < 1e-9 and (d.X < -1e-9 or (abs(d.X) < 1e-9 and d.Y < 0))):
+        d = d.Negate()
+    perp = p - d * p.DotProduct(d)
+    return (round(d.X, 3), round(d.Y, 3), round(d.Z, 3),
+            int(round(perp.X * 30.48)), int(round(perp.Y * 30.48)), int(round(perp.Z * 30.48)))
+
+
+def mark_tercas(roof, desc, extras=None):
     """Conta as tercas (montantes alinhados na mesma agua = uma terca) e grava os totais
-    num montante. Devolve (numero de tercas, comprimento total)."""
+    num montante. extras = [(elemento, p, q)]: pedacos de terca a parte (beiral), somados na
+    mesma terca quando alinhados. Devolve (numero de tercas, comprimento total)."""
     doc = roof.Document
     lines = {}
     mullions = []
@@ -110,14 +119,17 @@ def mark_tercas(roof, desc):
             if c is None or not isinstance(c, DB.Line):
                 continue
             mullions.append(m)
-            d = c.Direction
-            if d.Z < -1e-9 or (abs(d.Z) < 1e-9 and (d.X < -1e-9 or (abs(d.X) < 1e-9 and d.Y < 0))):
-                d = d.Negate()
-            p = c.GetEndPoint(0)
-            perp = p - d * p.DotProduct(d)
-            key = (round(d.X, 3), round(d.Y, 3), round(d.Z, 3),
-                   int(round(perp.X * 30.48)), int(round(perp.Y * 30.48)), int(round(perp.Z * 30.48)))
+            key = _chave(c.Direction, c.GetEndPoint(0))
             lines[key] = lines.get(key, 0.0) + c.Length
+    for el, p, q in extras or []:
+        a, b = DB.XYZ(*p), DB.XYZ(*q)
+        L = a.DistanceTo(b)
+        if L < 1e-6:
+            continue
+        key = _chave((b - a).Normalize(), a)
+        lines[key] = lines.get(key, 0.0) + L
+        if el not in mullions:
+            mullions.append(el)
     total = sum(lines.values())
     set_group(mullions, ITEM_TERCAS, desc, len(lines), total, None)
     return len(lines), total

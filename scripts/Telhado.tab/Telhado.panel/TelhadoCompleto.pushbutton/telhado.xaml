@@ -1,176 +1,502 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Telhado completo"
+        Title="Telhado Completo"
         SizeToContent="WidthAndHeight" ResizeMode="NoResize"
         WindowStartupLocation="CenterScreen" ShowInTaskbar="False"
-        FontFamily="Segoe UI" FontSize="12">
-    <StackPanel Margin="16" Width="900">
-        <TextBlock TextWrapping="Wrap" Foreground="#555" Margin="0,0,0,10">
-            Desenhe o telhado normal do Revit (por perímetro, com as inclinações) e selecione-o. O plugin gera três itens separados: as terças (o telhado vira vidraça inclinada só com montantes), as telhas (elemento próprio, com as ondas do fabricante) e as tesouras (família).
-        </TextBlock>
+        FontFamily="Segoe UI" FontSize="12" Background="#F3F0EB">
+    <Window.Resources>
+        <SolidColorBrush x:Key="Laranja" Color="#E8833A"/>
+        <SolidColorBrush x:Key="Madeira" Color="#B07A45"/>
+        <SolidColorBrush x:Key="TelhaCor" Color="#4F86C6"/>
+        <SolidColorBrush x:Key="Parede" Color="#B9B2A7"/>
+        <SolidColorBrush x:Key="Texto" Color="#2E2A25"/>
+        <SolidColorBrush x:Key="Dica" Color="#8A8278"/>
 
-        <Grid>
-        <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="*"/>
-            <ColumnDefinition Width="16"/>
-            <ColumnDefinition Width="*"/>
-        </Grid.ColumnDefinitions>
-        <StackPanel Grid.Column="0">
-        <GroupBox Header="Tipo de telhado" Padding="8" Margin="0,0,0,10">
-            <StackPanel>
-                <ComboBox x:Name="cb_tipo">
-                    <ComboBoxItem Content="Com beiral (telhado aparente)"/>
-                    <ComboBoxItem Content="Embutido em platibanda (sem beiral)"/>
-                </ComboBox>
-                <TextBlock x:Name="tx_tipo" TextWrapping="Wrap" Foreground="#777" FontSize="11" Margin="0,4,0,0"/>
-                <CheckBox x:Name="chk_laje" IsChecked="True" Margin="0,6,0,0"
-                          Content="Se houver laje/piso embaixo, subir o telhado até a tesoura encostar nela"/>
-            </StackPanel>
-        </GroupBox>
+        <Style x:Key="Cartao" TargetType="Border">
+            <Setter Property="Background" Value="White"/>
+            <Setter Property="BorderBrush" Value="#E3DDD3"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="CornerRadius" Value="10"/>
+            <Setter Property="Padding" Value="14,12"/>
+            <Setter Property="Margin" Value="0,0,0,12"/>
+        </Style>
+        <Style x:Key="Numero" TargetType="Border">
+            <Setter Property="Width" Value="24"/>
+            <Setter Property="Height" Value="24"/>
+            <Setter Property="CornerRadius" Value="12"/>
+            <Setter Property="Background" Value="{StaticResource Laranja}"/>
+            <Setter Property="Margin" Value="0,0,8,0"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
+        <Style x:Key="NumeroTxt" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="White"/>
+            <Setter Property="FontWeight" Value="Bold"/>
+            <Setter Property="HorizontalAlignment" Value="Center"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
+        <Style x:Key="Titulo" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="15"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Foreground" Value="{StaticResource Texto}"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
+        <Style x:Key="Rotulo" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{StaticResource Texto}"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="Margin" Value="0,0,8,7"/>
+        </Style>
+        <Style x:Key="Unidade" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{StaticResource Dica}"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="Margin" Value="6,0,0,7"/>
+        </Style>
+        <Style x:Key="DicaTxt" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{StaticResource Dica}"/>
+            <Setter Property="FontSize" Value="11"/>
+            <Setter Property="TextWrapping" Value="Wrap"/>
+        </Style>
+        <Style TargetType="TextBox">
+            <Setter Property="Height" Value="26"/>
+            <Setter Property="Padding" Value="4,0"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+            <Setter Property="HorizontalContentAlignment" Value="Right"/>
+            <Setter Property="Margin" Value="0,0,0,7"/>
+            <Setter Property="BorderBrush" Value="#CFC7BB"/>
+        </Style>
+        <Style TargetType="ComboBox">
+            <Setter Property="Height" Value="26"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+            <Setter Property="Margin" Value="0,0,0,7"/>
+        </Style>
+        <Style TargetType="CheckBox">
+            <Setter Property="Foreground" Value="{StaticResource Texto}"/>
+            <Setter Property="Margin" Value="0,2,0,6"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+        </Style>
+        <Style TargetType="ToolTip">
+            <Setter Property="MaxWidth" Value="340"/>
+            <Setter Property="ContentTemplate">
+                <Setter.Value>
+                    <DataTemplate>
+                        <TextBlock Text="{Binding}" TextWrapping="Wrap"/>
+                    </DataTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
 
-        <GroupBox Header="Telhas (elemento próprio, com as ondas)" Padding="8" Margin="0,0,0,10">
-            <StackPanel>
-                <CheckBox x:Name="chk_telha" IsChecked="True" Margin="0,0,0,6" Content="Gerar as telhas"/>
-                <ComboBox x:Name="cb_telha"/>
-                <TextBlock x:Name="tx_telha" TextWrapping="Wrap" Foreground="#777" FontSize="11" Margin="0,4,0,8"/>
-                <Grid>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*"/>
-                        <ColumnDefinition Width="110"/>
-                    </Grid.ColumnDefinitions>
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto"/>
-                        <RowDefinition Height="Auto"/>
-                        <RowDefinition Height="Auto"/>
-                    </Grid.RowDefinitions>
-                    <TextBlock Grid.Row="0" Text="Avanço da telha além da borda baixa / por cima da calha (cm)" VerticalAlignment="Center" Margin="0,0,0,2"/>
-                    <TextBox Grid.Row="0" Grid.Column="1" x:Name="tb_avanco" Text="10" Margin="0,0,0,2"/>
-                    <TextBlock Grid.Row="1" Grid.ColumnSpan="2" TextWrapping="Wrap" Foreground="#777" FontSize="11" Margin="0,0,0,6"
-                               Text="A telha passa da última terça e da borda do telhado para a água pingar dentro da calha (no embutido, a calha fica entre o telhado e a platibanda). Use 0 para terminar na borda."/>
-                    <CheckBox Grid.Row="2" Grid.ColumnSpan="2" x:Name="chk_cumeeira" IsChecked="True"
-                              Content="Colocar cumeeira (e peças de espigão no telhado de 4 águas)"/>
-                </Grid>
-            </StackPanel>
-        </GroupBox>
+        <!-- cartao de escolha (tipo de telhado) -->
+        <Style x:Key="Opcao" TargetType="RadioButton">
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Border x:Name="bd" Background="#FBFAF8" BorderBrush="#E3DDD3" BorderThickness="2"
+                                CornerRadius="10" Padding="8,6">
+                            <ContentPresenter/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="bd" Property="BorderBrush" Value="#F2C29C"/>
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="bd" Property="BorderBrush" Value="#E8833A"/>
+                                <Setter TargetName="bd" Property="Background" Value="#FFF3E8"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
 
-        <GroupBox Header="Terças (vidraça inclinada só com montantes)" Padding="8" Margin="0,0,0,10">
+        <Style x:Key="BotaoPrincipal" TargetType="Button">
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Foreground" Value="White"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="FontSize" Value="14"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="bd" Background="#E8833A" CornerRadius="8" Padding="26,9">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="bd" Property="Background" Value="#D46F25"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="BotaoSimples" TargetType="Button">
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Foreground" Value="#5A534A"/>
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="bd" Background="Transparent" BorderBrush="#CFC7BB" BorderThickness="1"
+                                CornerRadius="8" Padding="18,8">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="bd" Property="Background" Value="#EAE5DD"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+
+    <StackPanel Width="960">
+        <!-- cabecalho -->
+        <Border Background="#2B2F36" Padding="22,16">
             <Grid>
                 <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
                     <ColumnDefinition Width="*"/>
-                    <ColumnDefinition Width="110"/>
+                    <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto"/>
-                    <RowDefinition Height="Auto"/>
-                    <RowDefinition Height="Auto"/>
-                    <RowDefinition Height="Auto"/>
-                </Grid.RowDefinitions>
-                <TextBlock Grid.Row="0" Text="Seção (cm, largura x altura)" VerticalAlignment="Center" Margin="0,0,0,6"/>
-                <ComboBox Grid.Row="0" Grid.Column="1" x:Name="cb_terca" IsEditable="True" Margin="0,0,0,6">
-                    <ComboBoxItem Content="6x12"/>
-                    <ComboBoxItem Content="6x16"/>
-                    <ComboBoxItem Content="8x12"/>
-                    <ComboBoxItem Content="8x16"/>
-                    <ComboBoxItem Content="8x20"/>
-                </ComboBox>
-                <TextBlock Grid.Row="1" Text="Espaçamento ao longo da água (m)" VerticalAlignment="Center" Margin="0,0,0,6"/>
-                <TextBox Grid.Row="1" Grid.Column="1" x:Name="tb_terca_esp" Text="1,20" Margin="0,0,0,6"/>
-                <ComboBox Grid.Row="2" Grid.ColumnSpan="2" x:Name="cb_terca_dist" Margin="0,0,0,6">
-                    <ComboBoxItem Content="Espaçamento máximo: distribui igual entre beiral e cumeeira"/>
-                    <ComboBoxItem Content="Distância fixa: espaçamento exato, sobra na ponta"/>
-                </ComboBox>
-                <CheckBox Grid.Row="3" Grid.ColumnSpan="2" x:Name="chk_bordas" IsChecked="True"
-                          Content="Terça no beiral e na cumeeira"/>
-            </Grid>
-        </GroupBox>
-
-        </StackPanel>
-        <StackPanel Grid.Column="2">
-        <GroupBox Header="Tesouras (família)" Padding="8" Margin="0,0,0,10">
-            <Grid>
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*"/>
-                    <ColumnDefinition Width="110"/>
-                </Grid.ColumnDefinitions>
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto"/>
-                    <RowDefinition Height="Auto"/>
-                    <RowDefinition Height="Auto"/>
-                    <RowDefinition Height="Auto"/>
-                    <RowDefinition Height="Auto"/>
-                    <RowDefinition Height="Auto"/>
-                    <RowDefinition Height="Auto"/>
-                </Grid.RowDefinitions>
-                <CheckBox Grid.Row="0" Grid.ColumnSpan="2" x:Name="chk_tes" IsChecked="True" Margin="0,0,0,6"
-                          Content="Gerar as tesouras"/>
-                <TextBlock Grid.Row="1" Text="Espaçamento entre tesouras (m)" VerticalAlignment="Center" Margin="0,0,0,6"/>
-                <TextBox Grid.Row="1" Grid.Column="1" x:Name="tb_tes_esp" Text="3,00" Margin="0,0,0,6"/>
-                <TextBlock Grid.Row="2" Text="Seção das peças (cm, largura x altura)" VerticalAlignment="Center" Margin="0,0,0,6"/>
-                <ComboBox Grid.Row="2" Grid.Column="1" x:Name="cb_tes" IsEditable="True" Margin="0,0,0,6">
-                    <ComboBoxItem Content="6x12"/>
-                    <ComboBoxItem Content="6x16"/>
-                    <ComboBoxItem Content="8x16"/>
-                </ComboBox>
-                <TextBlock Grid.Row="3" Text="Painel máximo entre montantes (m)" VerticalAlignment="Center" Margin="0,0,0,6"/>
-                <TextBox Grid.Row="3" Grid.Column="1" x:Name="tb_painel" Text="1,50" Margin="0,0,0,6"/>
-                <TextBlock Grid.Row="4" x:Name="lb_beiral" Text="Beiral: borda do telhado até o apoio (m)" VerticalAlignment="Center" Margin="0,0,0,6"/>
-                <TextBox Grid.Row="4" Grid.Column="1" x:Name="tb_beiral" Text="0,60" Margin="0,0,0,6"/>
-                <CheckBox Grid.Row="5" Grid.ColumnSpan="2" x:Name="chk_ext" IsChecked="True" Margin="0,0,0,4"
-                          Content="Tesoura também nas pontas (sobre as paredes de oitão)"/>
-                <CheckBox Grid.Row="6" Grid.ColumnSpan="2" x:Name="chk_girar"
-                          Content="Girar 90° (tesouras na outra direção)"/>
-            </Grid>
-        </GroupBox>
-
-        <GroupBox Header="Rufos metálicos" Padding="8" Margin="0,0,0,10">
-            <Grid>
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*"/>
-                    <ColumnDefinition Width="110"/>
-                </Grid.ColumnDefinitions>
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto"/>
-                    <RowDefinition Height="Auto"/>
-                    <RowDefinition Height="Auto"/>
-                </Grid.RowDefinitions>
-                <CheckBox Grid.Row="0" Grid.ColumnSpan="2" x:Name="chk_rufo" IsChecked="True" Margin="0,0,0,6"
-                          Content="Colocar rufo onde o telhado encosta em parede mais alta"/>
-                <TextBlock Grid.Row="1" Text="Aba sobre a telha (cm)" VerticalAlignment="Center" Margin="0,0,0,6"/>
-                <TextBox Grid.Row="1" Grid.Column="1" x:Name="tb_rufo_aba" Text="15" Margin="0,0,0,6"/>
-                <TextBlock Grid.Row="2" Text="Altura subindo na parede (cm)" VerticalAlignment="Center"/>
-                <TextBox Grid.Row="2" Grid.Column="1" x:Name="tb_rufo_alt" Text="20"/>
-            </Grid>
-        </GroupBox>
-
-        <GroupBox Header="Calha de alumínio" Padding="8" Margin="0,0,0,10">
-            <StackPanel>
-                <CheckBox x:Name="chk_calha" Content="Colocar calha"/>
-                <StackPanel x:Name="pn_calha" Visibility="Collapsed" Margin="0,6,0,0">
-                    <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto"/>
-                            <ColumnDefinition Width="*"/>
-                        </Grid.ColumnDefinitions>
-                        <TextBlock Text="Tamanho (largura x altura)" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                        <ComboBox Grid.Column="1" x:Name="cb_calha"/>
-                    </Grid>
-                    <TextBlock TextWrapping="Wrap" Foreground="#777" FontSize="11" Margin="0,4,0,0"
-                               Text="Calha reta de alumínio, seção retangular. Depois de gerar, as bordas do telhado ficam laranja: clique nas bordas onde vai calha (ficam selecionadas), clique de novo para tirar e termine em Concluir, na barra de opções do Revit (abaixo da faixa, à esquerda). A calha vai sempre da borda do perímetro para dentro, a telha avança por cima dela o valor do 'Avanço da telha', a terça da borda passa para depois da calha e a tesoura ganha apoio de madeira se a calha ficar no ar."/>
+                <Canvas Width="54" Height="42" Margin="0,0,14,0" VerticalAlignment="Center">
+                    <Polygon Points="2,22 27,3 52,22 47,22 27,8 7,22" Fill="{StaticResource Laranja}"/>
+                    <Rectangle Canvas.Left="11" Canvas.Top="21" Width="32" Height="19" Fill="#454B55"/>
+                    <Rectangle Canvas.Left="23" Canvas.Top="28" Width="8" Height="12" Fill="#2B2F36"/>
+                </Canvas>
+                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                    <TextBlock Text="Telhado Completo" FontSize="22" FontWeight="Bold" Foreground="White"/>
+                    <TextBlock Text="Escolha as opções abaixo: o plugin monta tesouras, terças, telhas e acabamentos sobre o telhado selecionado."
+                               Foreground="#C9C4BC" FontSize="12" TextWrapping="Wrap"/>
                 </StackPanel>
+            </Grid>
+        </Border>
+
+        <ScrollViewer MaxHeight="640" VerticalScrollBarVisibility="Auto" Padding="18,16,18,4">
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="14"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+
+            <!-- ======================= coluna da esquerda ======================= -->
+            <StackPanel Grid.Column="0">
+
+                <!-- 1. tipo de telhado -->
+                <Border Style="{StaticResource Cartao}">
+                    <StackPanel>
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                            <Border Style="{StaticResource Numero}"><TextBlock Text="1" Style="{StaticResource NumeroTxt}"/></Border>
+                            <TextBlock Text="Tipo de telhado" Style="{StaticResource Titulo}"/>
+                        </StackPanel>
+                        <ComboBox x:Name="cb_tipo" Visibility="Collapsed">
+                            <ComboBoxItem Content="Com beiral"/>
+                            <ComboBoxItem Content="Embutido"/>
+                        </ComboBox>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="10"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <RadioButton x:Name="rb_beiral" Grid.Column="0" Style="{StaticResource Opcao}" GroupName="tipo">
+                                <StackPanel>
+                                    <Canvas Width="170" Height="66" HorizontalAlignment="Center">
+                                        <Line X1="8" Y1="63" X2="162" Y2="63" Stroke="#CFC7BB" StrokeThickness="2"/>
+                                        <Rectangle Canvas.Left="40" Canvas.Top="38" Width="9" Height="25" Fill="{StaticResource Parede}"/>
+                                        <Rectangle Canvas.Left="121" Canvas.Top="38" Width="9" Height="25" Fill="{StaticResource Parede}"/>
+                                        <Polygon Points="18,42 85,12 152,42 152,47 85,17 18,47" Fill="{StaticResource Madeira}"/>
+                                        <Polyline Points="15,40 85,8 155,40" Stroke="{StaticResource TelhaCor}" StrokeThickness="3"/>
+                                        <Line X1="18" Y1="55" X2="40" Y2="55" Stroke="{StaticResource Laranja}" StrokeThickness="2"/>
+                                        <Line X1="18" Y1="51" X2="18" Y2="59" Stroke="{StaticResource Laranja}" StrokeThickness="2"/>
+                                        <Line X1="40" Y1="51" X2="40" Y2="59" Stroke="{StaticResource Laranja}" StrokeThickness="2"/>
+                                    </Canvas>
+                                    <TextBlock Text="Com beiral" FontWeight="SemiBold" FontSize="13" HorizontalAlignment="Center" Foreground="{StaticResource Texto}"/>
+                                    <TextBlock Text="o telhado passa das paredes" Style="{StaticResource DicaTxt}" HorizontalAlignment="Center"/>
+                                </StackPanel>
+                            </RadioButton>
+                            <RadioButton x:Name="rb_embutido" Grid.Column="2" Style="{StaticResource Opcao}" GroupName="tipo">
+                                <StackPanel>
+                                    <Canvas Width="170" Height="66" HorizontalAlignment="Center">
+                                        <Line X1="8" Y1="63" X2="162" Y2="63" Stroke="#CFC7BB" StrokeThickness="2"/>
+                                        <Rectangle Canvas.Left="30" Canvas.Top="10" Width="10" Height="53" Fill="{StaticResource Parede}"/>
+                                        <Rectangle Canvas.Left="130" Canvas.Top="10" Width="10" Height="53" Fill="{StaticResource Parede}"/>
+                                        <Polygon Points="40,44 85,24 130,44 130,49 85,29 40,49" Fill="{StaticResource Madeira}"/>
+                                        <Polyline Points="40,42 85,20 130,42" Stroke="{StaticResource TelhaCor}" StrokeThickness="3"/>
+                                    </Canvas>
+                                    <TextBlock Text="Embutido na platibanda" FontWeight="SemiBold" FontSize="13" HorizontalAlignment="Center" Foreground="{StaticResource Texto}"/>
+                                    <TextBlock Text="escondido atrás da mureta" Style="{StaticResource DicaTxt}" HorizontalAlignment="Center"/>
+                                </StackPanel>
+                            </RadioButton>
+                        </Grid>
+
+                        <Border x:Name="pn_beiral" Background="#FFF3E8" CornerRadius="8" Padding="10,8" Margin="0,10,0,0">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="70"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <Canvas Width="96" Height="46" Margin="0,0,10,0">
+                                    <Rectangle Canvas.Left="52" Canvas.Top="20" Width="9" Height="26" Fill="{StaticResource Parede}"/>
+                                    <Polygon Points="4,26 94,6 94,12 4,32" Fill="{StaticResource Madeira}"/>
+                                    <Line X1="52" Y1="2" X2="52" Y2="46" Stroke="#C0392B" StrokeThickness="1" StrokeDashArray="3,2"/>
+                                    <Line X1="4" Y1="40" X2="52" Y2="40" Stroke="{StaticResource Laranja}" StrokeThickness="2"/>
+                                    <Line X1="4" Y1="36" X2="4" Y2="44" Stroke="{StaticResource Laranja}" StrokeThickness="2"/>
+                                </Canvas>
+                                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                    <TextBlock Text="Tamanho do beiral" FontWeight="SemiBold" Foreground="{StaticResource Texto}"/>
+                                    <TextBlock Text="da parede para fora" Style="{StaticResource DicaTxt}"/>
+                                </StackPanel>
+                                <TextBox Grid.Column="2" x:Name="tb_beiral" Text="60" Margin="0" FontSize="14" FontWeight="SemiBold"
+                                         ToolTip="Quanto o telhado passa do perímetro desenhado. Depois de clicar em Gerar, você escolhe em quais bordas vai o beiral (ou em todo o perímetro)."/>
+                                <TextBlock Grid.Column="3" Text="cm" Style="{StaticResource Unidade}" Margin="6,0,0,0"/>
+                            </Grid>
+                        </Border>
+                        <TextBlock x:Name="tx_tipo" Style="{StaticResource DicaTxt}" Margin="2,8,0,4"/>
+                        <CheckBox x:Name="chk_laje" IsChecked="True" Content="Apoiar as tesouras na laje, se tiver laje embaixo"
+                                  ToolTip="Se a tesoura entrar na laje ou no forro de concreto, o telhado sobe até a tesoura ficar só encostada nela."/>
+                    </StackPanel>
+                </Border>
+
+                <!-- 2. telhas -->
+                <Border Style="{StaticResource Cartao}">
+                    <StackPanel>
+                        <Grid Margin="0,0,0,10">
+                            <StackPanel Orientation="Horizontal">
+                                <Border Style="{StaticResource Numero}"><TextBlock Text="2" Style="{StaticResource NumeroTxt}"/></Border>
+                                <TextBlock Text="Telhas" Style="{StaticResource Titulo}"/>
+                            </StackPanel>
+                            <Canvas Width="100" Height="24" HorizontalAlignment="Right">
+                                <Path Data="M0,16 Q6,4 12,16 T24,16 T36,16 T48,16 T60,16 T72,16 T84,16 T96,16"
+                                      Stroke="{StaticResource TelhaCor}" StrokeThickness="3"/>
+                            </Canvas>
+                        </Grid>
+                        <CheckBox x:Name="chk_telha" IsChecked="True" Content="Colocar as telhas"/>
+                        <ComboBox x:Name="cb_telha"/>
+                        <TextBlock x:Name="tx_telha" Style="{StaticResource DicaTxt}" Margin="2,0,0,8"/>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="70"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <Canvas Width="86" Height="40" Margin="0,0,10,6">
+                                <Polygon Points="4,14 62,30 62,35 4,19" Fill="{StaticResource Madeira}"/>
+                                <Polyline Points="4,10 76,30" Stroke="{StaticResource TelhaCor}" StrokeThickness="3"/>
+                                <Polyline Points="64,26 64,38 84,38 84,26" Stroke="#9AA0A8" StrokeThickness="2"/>
+                                <Line X1="62" Y1="4" X2="76" Y2="4" Stroke="{StaticResource Laranja}" StrokeThickness="2"/>
+                            </Canvas>
+                            <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,0,6">
+                                <TextBlock Text="Quanto a telha passa da borda" Foreground="{StaticResource Texto}"/>
+                                <TextBlock Text="para a água pingar dentro da calha" Style="{StaticResource DicaTxt}"/>
+                            </StackPanel>
+                            <TextBox Grid.Column="2" x:Name="tb_avanco" Text="10"
+                                     ToolTip="A telha passa da última terça e da ponta do telhado esse tanto. Com calha, ela fica por cima da calha. Use 0 para terminar na borda."/>
+                            <TextBlock Grid.Column="3" Text="cm" Style="{StaticResource Unidade}"/>
+                        </Grid>
+                        <CheckBox x:Name="chk_cumeeira" IsChecked="True" Content="Colocar cumeeira (e espigões no telhado de 4 águas)"/>
+                    </StackPanel>
+                </Border>
+
+                <!-- 3. tercas -->
+                <Border Style="{StaticResource Cartao}">
+                    <StackPanel>
+                        <Grid Margin="0,0,0,10">
+                            <StackPanel Orientation="Horizontal">
+                                <Border Style="{StaticResource Numero}"><TextBlock Text="3" Style="{StaticResource NumeroTxt}"/></Border>
+                                <TextBlock Text="Terças" Style="{StaticResource Titulo}"/>
+                                <TextBlock Text="  (peças que seguram a telha)" Style="{StaticResource DicaTxt}" VerticalAlignment="Center"/>
+                            </StackPanel>
+                            <Canvas Width="100" Height="34" HorizontalAlignment="Right">
+                                <Polygon Points="2,30 98,8 98,14 2,36" Fill="{StaticResource Madeira}" Opacity="0.55"/>
+                                <Rectangle Canvas.Left="12" Canvas.Top="18" Width="8" Height="8" Fill="#7A5530"/>
+                                <Rectangle Canvas.Left="44" Canvas.Top="11" Width="8" Height="8" Fill="#7A5530"/>
+                                <Rectangle Canvas.Left="76" Canvas.Top="4" Width="8" Height="8" Fill="#7A5530"/>
+                                <Line X1="2" Y1="20" X2="98" Y2="-2" Stroke="{StaticResource TelhaCor}" StrokeThickness="2"/>
+                            </Canvas>
+                        </Grid>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="90"/>
+                                <ColumnDefinition Width="26"/>
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                            </Grid.RowDefinitions>
+                            <TextBlock Grid.Row="0" Text="Tamanho da peça (largura x altura)" Style="{StaticResource Rotulo}"/>
+                            <ComboBox Grid.Row="0" Grid.Column="1" x:Name="cb_terca" IsEditable="True">
+                                <ComboBoxItem Content="6x12"/>
+                                <ComboBoxItem Content="6x16"/>
+                                <ComboBoxItem Content="8x12"/>
+                                <ComboBoxItem Content="8x16"/>
+                                <ComboBoxItem Content="8x20"/>
+                            </ComboBox>
+                            <TextBlock Grid.Row="0" Grid.Column="2" Text="cm" Style="{StaticResource Unidade}"/>
+                            <TextBlock Grid.Row="1" Text="Distância entre as terças (na descida)" Style="{StaticResource Rotulo}"/>
+                            <TextBox Grid.Row="1" Grid.Column="1" x:Name="tb_terca_esp" Text="1,20"
+                                     ToolTip="Medida ao longo da inclinação do telhado. Siga o vão máximo recomendado pelo fabricante da telha."/>
+                            <TextBlock Grid.Row="1" Grid.Column="2" Text="m" Style="{StaticResource Unidade}"/>
+                        </Grid>
+                        <ComboBox x:Name="cb_terca_dist">
+                            <ComboBoxItem Content="Distribuir igual, sem passar dessa distância"/>
+                            <ComboBoxItem Content="Usar a distância exata (a sobra fica na ponta)"/>
+                        </ComboBox>
+                        <CheckBox x:Name="chk_bordas" IsChecked="True" Content="Terça também na ponta do telhado e na cumeeira"/>
+                    </StackPanel>
+                </Border>
             </StackPanel>
-        </GroupBox>
 
-        <CheckBox x:Name="chk_auto" IsChecked="True" Margin="0,0,0,4"
-                  Content="Refazer tudo sozinho quando eu editar o perímetro do telhado"/>
-        <TextBlock TextWrapping="Wrap" Foreground="#777" FontSize="11" Margin="0,0,0,12"
-                   Text="Clique nas telhas e use o botão &quot;Editar perímetro do telhado&quot; que aparece perto do mouse; mude o perímetro e Concluir: telhas, cumeeira, tesouras, rufos e a tabela 'Telhado - Quantitativos' são refeitos com estas opções."/>
+            <!-- ======================= coluna da direita ======================= -->
+            <StackPanel Grid.Column="2">
 
-        </StackPanel>
+                <!-- 4. tesouras -->
+                <Border Style="{StaticResource Cartao}">
+                    <StackPanel>
+                        <Grid Margin="0,0,0,10">
+                            <StackPanel Orientation="Horizontal">
+                                <Border Style="{StaticResource Numero}"><TextBlock Text="4" Style="{StaticResource NumeroTxt}"/></Border>
+                                <TextBlock Text="Tesouras" Style="{StaticResource Titulo}"/>
+                                <TextBlock Text="  (estrutura de madeira)" Style="{StaticResource DicaTxt}" VerticalAlignment="Center"/>
+                            </StackPanel>
+                            <Canvas Width="110" Height="40" HorizontalAlignment="Right">
+                                <Polygon Points="4,36 55,6 106,36" Stroke="{StaticResource Madeira}" StrokeThickness="4" StrokeLineJoin="Round"/>
+                                <Line X1="55" Y1="6" X2="55" Y2="36" Stroke="{StaticResource Madeira}" StrokeThickness="3"/>
+                                <Line X1="30" Y1="21" X2="30" Y2="36" Stroke="{StaticResource Madeira}" StrokeThickness="3"/>
+                                <Line X1="80" Y1="21" X2="80" Y2="36" Stroke="{StaticResource Madeira}" StrokeThickness="3"/>
+                                <Line X1="30" Y1="36" X2="55" Y2="6" Stroke="{StaticResource Madeira}" StrokeThickness="2"/>
+                                <Line X1="80" Y1="36" X2="55" Y2="6" Stroke="{StaticResource Madeira}" StrokeThickness="2"/>
+                            </Canvas>
+                        </Grid>
+                        <CheckBox x:Name="chk_tes" IsChecked="True" Content="Colocar as tesouras"/>
+                        <Grid Margin="0,4,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="90"/>
+                                <ColumnDefinition Width="26"/>
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                            </Grid.RowDefinitions>
+                            <TextBlock Grid.Row="0" Text="Distância entre as tesouras" Style="{StaticResource Rotulo}"/>
+                            <TextBox Grid.Row="0" Grid.Column="1" x:Name="tb_tes_esp" Text="3,00"/>
+                            <TextBlock Grid.Row="0" Grid.Column="2" Text="m" Style="{StaticResource Unidade}"/>
+                            <TextBlock Grid.Row="1" Text="Tamanho das peças (largura x altura)" Style="{StaticResource Rotulo}"/>
+                            <ComboBox Grid.Row="1" Grid.Column="1" x:Name="cb_tes" IsEditable="True">
+                                <ComboBoxItem Content="6x12"/>
+                                <ComboBoxItem Content="6x16"/>
+                                <ComboBoxItem Content="8x16"/>
+                            </ComboBox>
+                            <TextBlock Grid.Row="1" Grid.Column="2" Text="cm" Style="{StaticResource Unidade}"/>
+                            <TextBlock Grid.Row="2" Text="Distância máxima entre as peças de pé" Style="{StaticResource Rotulo}"
+                                       ToolTip="Os montantes (peças verticais) e as diagonais da tesoura ficam no máximo a essa distância."/>
+                            <TextBox Grid.Row="2" Grid.Column="1" x:Name="tb_painel" Text="1,50"
+                                     ToolTip="Os montantes (peças verticais) e as diagonais da tesoura ficam no máximo a essa distância."/>
+                            <TextBlock Grid.Row="2" Grid.Column="2" Text="m" Style="{StaticResource Unidade}"/>
+                        </Grid>
+                        <CheckBox x:Name="chk_ext" IsChecked="True" Content="Tesoura também nas pontas (em cima das paredes de oitão)"/>
+                        <CheckBox x:Name="chk_girar" Content="Virar as tesouras 90° (outra direção)"/>
+                    </StackPanel>
+                </Border>
+
+                <!-- 5. acabamentos -->
+                <Border Style="{StaticResource Cartao}">
+                    <StackPanel>
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                            <Border Style="{StaticResource Numero}"><TextBlock Text="5" Style="{StaticResource NumeroTxt}"/></Border>
+                            <TextBlock Text="Acabamentos" Style="{StaticResource Titulo}"/>
+                        </StackPanel>
+
+                        <!-- calha -->
+                        <Border Background="#F7F5F1" CornerRadius="8" Padding="10,8" Margin="0,0,0,8">
+                            <StackPanel>
+                                <Grid>
+                                    <CheckBox x:Name="chk_calha" Content="Calha de alumínio" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                    <Canvas Width="70" Height="28" HorizontalAlignment="Right">
+                                        <Polyline Points="4,4 4,24 46,24 46,4" Stroke="#9AA0A8" StrokeThickness="3"/>
+                                        <Line X1="0" Y1="2" X2="34" Y2="8" Stroke="{StaticResource TelhaCor}" StrokeThickness="3"/>
+                                        <Ellipse Canvas.Left="22" Canvas.Top="14" Width="5" Height="7" Fill="#7FB3E6"/>
+                                    </Canvas>
+                                </Grid>
+                                <StackPanel x:Name="pn_calha" Visibility="Collapsed" Margin="0,6,0,0">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="Tamanho" Style="{StaticResource Rotulo}"/>
+                                        <ComboBox Grid.Column="1" x:Name="cb_calha"/>
+                                    </Grid>
+                                    <TextBlock Style="{StaticResource DicaTxt}"
+                                               Text="Depois de gerar, as bordas ficam laranja: clique nas bordas onde vai calha e em Concluir. Com beiral, a calha fica presa na ponta do madeiramento e a telha passa por cima dela."/>
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- rufo -->
+                        <Border Background="#F7F5F1" CornerRadius="8" Padding="10,8">
+                            <StackPanel>
+                                <Grid>
+                                    <CheckBox x:Name="chk_rufo" IsChecked="True" Content="Rufo onde o telhado encosta em parede" FontWeight="SemiBold"
+                                              VerticalAlignment="Center"
+                                              ToolTip="Chapa metálica de vedação onde a borda do telhado encosta numa parede mais alta (encosto de 1 água, oitão junto da platibanda)."/>
+                                    <Canvas Width="70" Height="30" HorizontalAlignment="Right">
+                                        <Rectangle Canvas.Left="50" Canvas.Top="0" Width="12" Height="30" Fill="{StaticResource Parede}"/>
+                                        <Line X1="0" Y1="26" X2="50" Y2="18" Stroke="{StaticResource TelhaCor}" StrokeThickness="3"/>
+                                        <Polyline Points="22,19 50,14 50,2" Stroke="#7D848C" StrokeThickness="2"/>
+                                    </Canvas>
+                                </Grid>
+                                <Grid Margin="0,6,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="90"/>
+                                        <ColumnDefinition Width="26"/>
+                                    </Grid.ColumnDefinitions>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto"/>
+                                        <RowDefinition Height="Auto"/>
+                                    </Grid.RowDefinitions>
+                                    <TextBlock Grid.Row="0" Text="Aba deitada sobre a telha" Style="{StaticResource Rotulo}"/>
+                                    <TextBox Grid.Row="0" Grid.Column="1" x:Name="tb_rufo_aba" Text="15"/>
+                                    <TextBlock Grid.Row="0" Grid.Column="2" Text="cm" Style="{StaticResource Unidade}"/>
+                                    <TextBlock Grid.Row="1" Text="Altura subindo na parede" Style="{StaticResource Rotulo}"/>
+                                    <TextBox Grid.Row="1" Grid.Column="1" x:Name="tb_rufo_alt" Text="20"/>
+                                    <TextBlock Grid.Row="1" Grid.Column="2" Text="cm" Style="{StaticResource Unidade}"/>
+                                </Grid>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </Border>
+
+                <!-- atualizacao automatica -->
+                <Border Background="#EAF2FB" BorderBrush="#C9DCF1" BorderThickness="1" CornerRadius="10" Padding="14,10" Margin="0,0,0,12">
+                    <StackPanel>
+                        <CheckBox x:Name="chk_auto" IsChecked="True" Content="Refazer tudo sozinho quando eu mudar o perímetro" FontWeight="SemiBold"/>
+                        <TextBlock Style="{StaticResource DicaTxt}" Foreground="#5B7290"
+                                   Text="Clique nas telhas e use o botão &quot;Editar perímetro do telhado&quot; que aparece perto do mouse. Telhas, tesouras, rufos e quantitativos acompanham."/>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
         </Grid>
-        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-            <Button x:Name="btn_ok" Content="Gerar" Padding="20,4" Margin="0,0,6,0" IsDefault="True" FontWeight="SemiBold"/>
-            <Button x:Name="btn_cancel" Content="Cancelar" Padding="10,4" IsCancel="True"/>
-        </StackPanel>
+        </ScrollViewer>
+
+        <!-- rodape -->
+        <Border Background="White" BorderBrush="#E3DDD3" BorderThickness="0,1,0,0" Padding="20,12">
+            <Grid>
+                <TextBlock Text="Ctrl+Z desfaz tudo de uma vez." Style="{StaticResource DicaTxt}" VerticalAlignment="Center"/>
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                    <Button x:Name="btn_cancel" Content="Cancelar" Style="{StaticResource BotaoSimples}" Margin="0,0,10,0" IsCancel="True"/>
+                    <Button x:Name="btn_ok" Content="Gerar telhado" Style="{StaticResource BotaoPrincipal}" IsDefault="True"/>
+                </StackPanel>
+            </Grid>
+        </Border>
     </StackPanel>
 </Window>

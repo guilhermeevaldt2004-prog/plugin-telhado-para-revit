@@ -78,6 +78,11 @@ class TelhadoWindow(forms.WPFWindow):
         self.on_telha(None, None)
         self.cb_tipo.SelectedIndex = int(self.cfg.get_option("tipo", 0))
         self.cb_tipo.SelectionChanged += self.on_tipo
+        # cartoes com desenho no lugar da lista (a lista escondida guarda a escolha)
+        self.rb_beiral.IsChecked = self.cb_tipo.SelectedIndex != 1
+        self.rb_embutido.IsChecked = self.cb_tipo.SelectedIndex == 1
+        self.rb_beiral.Checked += lambda s, a: setattr(self.cb_tipo, "SelectedIndex", 0)
+        self.rb_embutido.Checked += lambda s, a: setattr(self.cb_tipo, "SelectedIndex", 1)
         self.chk_laje.IsChecked = self.cfg.get_option("laje", True)
         self.chk_telha.IsChecked = self.cfg.get_option("telha_on", True)
         self.tb_avanco.Text = self.cfg.get_option("avanco", "10")
@@ -90,7 +95,7 @@ class TelhadoWindow(forms.WPFWindow):
         self.tb_tes_esp.Text = self.cfg.get_option("tes_esp", "3,00")
         self.cb_tes.Text = self.cfg.get_option("tes_sec", "6x12")
         self.tb_painel.Text = self.cfg.get_option("painel", "1,50")
-        self.tb_beiral.Text = self.cfg.get_option("beiral", "0,60")
+        self.tb_beiral.Text = self.cfg.get_option("beiral_cm", "60")
         self.chk_ext.IsChecked = self.cfg.get_option("ext", True)
         self.chk_girar.IsChecked = False
         self.chk_rufo.IsChecked = self.cfg.get_option("rufo", True)
@@ -113,13 +118,14 @@ class TelhadoWindow(forms.WPFWindow):
 
     def on_tipo(self, sender, args):
         emb = self.cb_tipo.SelectedIndex == 1
-        self.tb_beiral.IsEnabled = not emb
+        from System.Windows import Visibility
+        self.pn_beiral.Visibility = Visibility.Collapsed if emb else Visibility.Visible
         if emb:
-            self.tx_tipo.Text = (u"Desenhe o per\u00edmetro pela face interna da platibanda. As tesouras v\u00e3o de borda a borda, "
-                                 u"apoiadas nas paredes, sem beiral; a calha fica entre o telhado e a platibanda.")
+            self.tx_tipo.Text = (u"Desenhe o per\u00edmetro pela face de dentro da platibanda. "
+                                 u"A calha fica entre o telhado e a mureta.")
         else:
-            self.tx_tipo.Text = (u"Desenhe o per\u00edmetro pela ponta do beiral. As tesouras apoiam a dist\u00e2ncia do "
-                                 u"\"Beiral\" para dentro da borda e o banzo superior continua at\u00e9 a ponta.")
+            self.tx_tipo.Text = (u"Desenhe o per\u00edmetro pelo limite das paredes. Depois de gerar, voc\u00ea "
+                                 u"escolhe em quais bordas vai o beiral (ou em todo o per\u00edmetro).")
 
     def on_calha(self, sender, args):
         from System.Windows import Visibility
@@ -132,11 +138,12 @@ class TelhadoWindow(forms.WPFWindow):
 
     def on_telha(self, sender, args):
         t = tc.TELHAS[self.cb_telha.SelectedIndex]
-        txt = u"Onda {} mm x altura {} mm, largura \u00fatil {} mm. Inclina\u00e7\u00e3o m\u00ednima recomendada: {:.0f}%.".format(
-            mm(t.passo), mm(t.altura), mm(t.util), t.imin)
+        self.tx_telha.Text = u"Inclina\u00e7\u00e3o m\u00ednima {:.0f}%   \u2022   largura \u00fatil {} mm".format(t.imin, mm(t.util))
+        dica = u"Onda {} mm x altura {} mm, largura \u00fatil {} mm.".format(mm(t.passo), mm(t.altura), mm(t.util))
         if t.obs:
-            txt += u" Obs.: " + t.obs + u"."
-        self.tx_telha.Text = txt
+            dica += u" Obs.: " + t.obs + u"."
+        self.tx_telha.ToolTip = dica
+        self.cb_telha.ToolTip = dica
 
     def on_cancel(self, sender, args):
         self.Close()
@@ -158,7 +165,7 @@ class TelhadoWindow(forms.WPFWindow):
             prm.tes_esp = num(self.tb_tes_esp.Text, u"espa\u00e7amento das tesouras", 0.5, 8.0) * tc.M
             prm.tes_b, prm.tes_h = section(self.cb_tes.Text, u"tesouras")
             prm.painel = num(self.tb_painel.Text, u"painel m\u00e1ximo", 0.5, 4.0) * tc.M
-            prm.beiral = 0.0 if prm.embutido else num(self.tb_beiral.Text, u"beiral", 0.0, 3.0) * tc.M
+            prm.beiral = 0.0 if prm.embutido else num(self.tb_beiral.Text, u"tamanho do beiral (cm)", 0, 300) * tc.CM
             prm.extremidades = bool(self.chk_ext.IsChecked)
             prm.girar = bool(self.chk_girar.IsChecked)
             prm.rufo_on = bool(self.chk_rufo.IsChecked)
@@ -184,7 +191,7 @@ class TelhadoWindow(forms.WPFWindow):
         self.cfg.tes_esp = self.tb_tes_esp.Text
         self.cfg.tes_sec = self.cb_tes.Text
         self.cfg.painel = self.tb_painel.Text
-        self.cfg.beiral = self.tb_beiral.Text
+        self.cfg.beiral_cm = self.tb_beiral.Text
         self.cfg.ext = prm.extremidades
         self.cfg.rufo = prm.rufo_on
         self.cfg.rufo_aba = self.tb_rufo_aba.Text
@@ -225,6 +232,22 @@ def gerar(doc, uidoc, roof, prm):
     tcal = tc.tcal
     p = copy.copy(prm)
     antigo, _ = telhado_auto.load(roof, tc.Params)
+    # beiral: bordas escolhidas como a calha (ou o perimetro todo), ANTES de gerar
+    tcal.gravar(p, [], "beirais")
+    if not p.embutido and p.beiral >= 1 * tc.CM:
+        loops = tc.footprint(roof)[0]
+        ja = tcal.ler(antigo, "beirais") if antigo is not None else []
+        acao_b = tcal.perguntar_beiral(len(ja)) if ja else "editar"
+        if acao_b is None:
+            return None
+        if acao_b == "manter":
+            tcal.gravar(p, ja, "beirais")
+        elif acao_b == "editar":
+            segs_b = tcal.escolher_beiral(uidoc, roof, loops, ja,
+                                          u"{:.0f} cm".format(p.beiral / tc.CM))
+            if segs_b is None:
+                return None
+            tcal.gravar(p, segs_b, "beirais")
     existentes = tcal.ler(antigo) if (antigo is not None and p.calha_on) else []
     tcal.gravar(p, existentes)
     acao = "novo"
@@ -263,7 +286,14 @@ def main():
             print(traceback.format_exc())
             lines.append(u"Telhado {}: n\u00e3o alterado ({}).".format(tc.idval(roof.Id), ex))
             continue
+        if r is None:
+            lines.append(u"Telhado {}: cancelado, nada foi alterado.".format(tc.idval(roof.Id)))
+            continue
         lines.append(u"Telhado {}:".format(tc.idval(roof.Id)))
+        if r.get("beiral"):
+            b, nb = r["beiral"]
+            lines.append(u"   Beiral de {} m em {} borda(s): perna, ter\u00e7as e telhas passam do per\u00edmetro.".format(
+                (u"{:.2f}".format(b * 0.3048)).replace(u".", u","), nb))
         if r.get("area"):
             lines.append(u"   \u00c1rea do telhado: {} m\u00b2 (em planta {} m\u00b2).".format(
                 m2(r["area"]), m2(r["area_planta"])))
@@ -302,7 +332,7 @@ def main():
                     t += u"; {} apoio(s) de madeira nas tesouras embaixo da calha".format(r["apoios"])
                 lines.append(t + u".")
             else:
-                lines.append(u"   Calhas: nenhum trecho desenhado (use o botão \"Calha\" para desenhar depois).")
+                lines.append(u"   Calhas: nenhuma borda escolhida (rode de novo e escolha as bordas para colocar).")
         if r.get("schedule"):
             schedule = r["schedule"]
         if r["subiu"]:

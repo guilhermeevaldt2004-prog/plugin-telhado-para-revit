@@ -150,15 +150,16 @@ def trechos_de_cliques(bs, p1, p2):
     return segs
 
 
-def ler(prm):
+def ler(prm, campo="calhas"):
+    """Trechos gravados [(x0, y0, x1, y1)] em pes. campo = "calhas" ou "beirais"."""
     try:
-        return [tuple(s) for s in json.loads(getattr(prm, "calhas", u"") or u"[]")]
+        return [tuple(s) for s in json.loads(getattr(prm, campo, u"") or u"[]")]
     except Exception:
         return []
 
 
-def gravar(prm, segs):
-    prm.calhas = json.dumps([[round(v, 6) for v in s] for s in segs])
+def gravar(prm, segs, campo="calhas"):
+    setattr(prm, campo, json.dumps([[round(v, 6) for v in s] for s in segs]))
 
 
 def ajustar(bs, segs):
@@ -257,13 +258,15 @@ def _recuo(paredes, k, b, t0, t1, av):
 RECUO_MAX = 40 * CM     # parede que entra mais que isso no telhado nao e "parede da borda"
 
 
-def montar(roof_loops, faces, prm, paredes=None):
-    """Calhas do telhado (lista de Calha) a partir dos trechos gravados em prm.
+def montar(roof_loops, faces, prm, paredes=None, segs=None):
+    """Calhas do telhado (lista de Calha) a partir dos trechos gravados em prm (ou de 'segs',
+    trechos ja levados para a ponta do beiral).
     'paredes' = paredes_na_borda(...): onde a parede entra no telhado (perimetro desenhado no
     eixo/dentro da parede) a calha e empurrada para a face de dentro dela."""
     if not getattr(prm, "calha_on", False):
         return []
-    segs = ler(prm)
+    if segs is None:
+        segs = ler(prm)
     if not segs:
         return []
     _, W, H = tam(prm)
@@ -613,19 +616,27 @@ def paredes_na_borda(doc, roof_loops, faces, av):
                 if not polys:
                     break
             hit = 0.0
+            t0, t1 = b.L, 0.0
             for poly in polys:
                 tw = []
                 for x, y in poly:
                     r = (x - b.a[0], y - b.a[1])
                     tw.append((r[0] * b.d[0] + r[1] * b.d[1], r[0] * b.n[0] + r[1] * b.n[1]))
                 # faixa: do avanco para fora ate 30 cm para dentro da borda
-                hit += _na_faixa(tw, b.L, -(av + 1 * CM), 30 * CM)
+                h_ = _na_faixa(tw, b.L, -(av + 1 * CM), 30 * CM)
+                if h_ > 0:
+                    hit += h_
+                    t0 = min(t0, max(0.0, min(q[0] for q in tw)))
+                    t1 = max(t1, min(b.L, max(q[0] for q in tw)))
             if hit < (1 * CM) ** 2:
                 continue
-            # a parede sobe acima do telhado nessa borda? (topo da parede x altura da agua)
+            if t1 - t0 < min(0.45 * M, 0.5 * b.L):
+                continue        # so a ponta de uma parede de outra borda encostando no canto
+            # a parede sobe acima do telhado nessa borda? (topo da parede x altura da agua), so no
+            # trecho onde a parede esta (a borda pode seguir pelo beiral, mais baixo que ela)
             zt = []
             for u in (0.1, 0.5, 0.9):
-                p = b.ponto(b.L * u)
+                p = b.ponto(t0 + (t1 - t0) * u)
                 z = _z_plano(faces, p[0] + b.n[0] * 2 * CM, p[1] + b.n[1] * 2 * CM)
                 if z is not None:
                     zt.append(z)
@@ -900,22 +911,71 @@ class _SoLinhas(UI.Selection.ISelectionFilter):
         return False
 
 
-class _DestaqueBarra(object):
-    """Moldura laranja grossa em volta da barra de opcoes do Revit (onde ficam Concluir e
-    Cancelar) enquanto a pessoa escolhe as bordas, para todo mundo achar o botao. A barra em si
-    e uma janela nativa (nao da para pintar por dentro); a moldura e a borda WPF em volta dela.
-    Sempre volta ao normal em desligar(); qualquer erro so deixa de destacar."""
-    COR = (255, 110, 0)
-    GROSSURA = 5
+COR_BARRA = (255, 231, 204)         # pastel (pessego claro) no lugar do laranja forte
+COR_BARRA_BORDA = (240, 196, 150)
+COR_BARRA_TEXTO = (110, 58, 12)
 
-    def __init__(self):
+
+def _wpf():
+    import clr
+    clr.AddReference("PresentationCore")
+    clr.AddReference("PresentationFramework")
+    clr.AddReference("WindowsBase")
+
+
+def _filhos_nativos(hwnd):
+    """[(hwnd, classe, texto, (esq, topo, dir, baixo), visivel)] de todas as janelas filhas."""
+    import ctypes
+    from ctypes import wintypes
+    u = ctypes.windll.user32
+    out = []
+    CB = ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
+
+    def cb(h, lp):
+        txt = ctypes.create_unicode_buffer(256)
+        u.GetWindowTextW(ctypes.c_void_p(h), txt, 256)
+        cls = ctypes.create_unicode_buffer(128)
+        u.GetClassNameW(ctypes.c_void_p(h), cls, 128)
+        r = wintypes.RECT()
+        u.GetWindowRect(ctypes.c_void_p(h), ctypes.byref(r))
+        out.append((h, cls.value, txt.value, (r.left, r.top, r.right, r.bottom),
+                    bool(u.IsWindowVisible(ctypes.c_void_p(h)))))
+        return True
+    f = CB(cb)
+    u.EnumChildWindows(ctypes.c_void_p(hwnd), f, None)
+    return out
+
+
+def _ret(hwnd):
+    import ctypes
+    from ctypes import wintypes
+    r = wintypes.RECT()
+    ctypes.windll.user32.GetWindowRect(ctypes.c_void_p(hwnd), ctypes.byref(r))
+    return r.left, r.top, r.right, r.bottom
+
+
+class _BarraEscolha(object):
+    """Barra de opcoes do Revit (Multiplo, Concluir, Cancelar) durante a escolha das bordas.
+    A barra e uma janela nativa: ela fica so do tamanho dos botoes e o resto da faixa vira um
+    painel pastel com a observacao do que escolher e, se pedido, o botao "Todo o perimetro"
+    (que aperta o Cancelar nativo; quem chamou ve 'usado' e usa todas as bordas).
+    Tudo volta ao normal em desligar(); qualquer erro so deixa de mostrar."""
+    TEXTO_TODO = u"Todo o perímetro"
+    LARGURA0 = 300.0                # largura inicial da parte nativa (ajustada pelos botoes)
+
+    def __init__(self, texto, todo=False):
+        self.texto = texto
+        self.todo = todo
+        self.usado = False
         self._itens = []
+        self._painel = None
+        self._grid = None
+        self._timer = None
+        self._host = None
 
-    def _barra(self):
-        import clr
-        clr.AddReference("PresentationCore")
-        clr.AddReference("PresentationFramework")
-        clr.AddReference("WindowsBase")
+    @staticmethod
+    def _achar():
+        _wpf()
         from System.Windows.Interop import HwndSource
         from System.Windows.Media import VisualTreeHelper
         from System.Diagnostics import Process
@@ -938,22 +998,138 @@ class _DestaqueBarra(object):
 
     def ligar(self):
         try:
-            from System.Windows.Media import VisualTreeHelper, SolidColorBrush, Color
-            from System.Windows import Thickness
-            d = self._barra()
-            if d is None:
-                return
-            b = VisualTreeHelper.GetChild(d, 0)
-            for obj, prop in ((d, d.HeightProperty), (b, b.BorderThicknessProperty), (b, b.BorderBrushProperty)):
-                self._itens.append((obj, prop, obj.ReadLocalValue(prop)))
-            h0 = d.ActualHeight
-            b.BorderBrush = SolidColorBrush(Color.FromRgb(*self.COR))
-            b.BorderThickness = Thickness(self.GROSSURA)
-            d.Height = h0 + 2 * self.GROSSURA
+            self._ligar()
         except Exception:
             self.desligar()
 
+    def _guardar(self, obj, prop):
+        self._itens.append((obj, prop, obj.ReadLocalValue(prop)))
+
+    def _ligar(self):
+        _wpf()
+        from System import TimeSpan
+        from System.Windows import Thickness, HorizontalAlignment, VerticalAlignment, FontWeights
+        from System.Windows.Media import VisualTreeHelper, SolidColorBrush, Color
+        from System.Windows.Controls import Border, StackPanel, TextBlock, Button, Orientation, Grid, Panel
+        from System.Windows.Threading import DispatcherTimer
+        d = self._achar()
+        if d is None:
+            return
+        b = VisualTreeHelper.GetChild(d, 0)
+        host = None
+        pilha = [d]
+        while pilha:
+            v = pilha.pop()
+            if v.GetType().FullName == "UIFramework.ControlHost":
+                host = v
+                break
+            for i in range(VisualTreeHelper.GetChildrenCount(v)):
+                pilha.append(VisualTreeHelper.GetChild(v, i))
+        cor = SolidColorBrush(Color.FromRgb(*COR_BARRA))
+        for obj, prop in ((d, d.HeightProperty), (b, b.BorderThicknessProperty), (b, b.BorderBrushProperty),
+                          (b, b.BackgroundProperty)):
+            self._guardar(obj, prop)
+        h0 = d.ActualHeight
+        b.Background = cor
+        b.BorderBrush = SolidColorBrush(Color.FromRgb(*COR_BARRA_BORDA))
+        b.BorderThickness = Thickness(2)
+        d.Height = h0 + 4
+        grid = VisualTreeHelper.GetParent(d)
+        if host is None or not isinstance(grid, Grid):
+            return                      # so a faixa pastel
+        self._host = host
+        self._guardar(host, host.WidthProperty)
+        self._guardar(host, host.HorizontalAlignmentProperty)
+        host.HorizontalAlignment = HorizontalAlignment.Left
+        host.Width = self.LARGURA0
+        # painel pastel no resto da faixa, com a observacao e o botao
+        p = Border()
+        p.Background = cor
+        p.VerticalAlignment = VerticalAlignment.Stretch
+        p.HorizontalAlignment = HorizontalAlignment.Stretch
+        sp = StackPanel()
+        sp.Orientation = Orientation.Horizontal
+        sp.VerticalAlignment = VerticalAlignment.Center
+        tx = TextBlock()
+        tx.Text = self.texto
+        tx.FontWeight = FontWeights.Bold
+        tx.FontSize = 13
+        tx.Foreground = SolidColorBrush(Color.FromRgb(*COR_BARRA_TEXTO))
+        tx.VerticalAlignment = VerticalAlignment.Center
+        tx.Margin = Thickness(10, 0, 14, 0)
+        sp.Children.Add(tx)
+        if self.todo:
+            bt = Button()
+            bt.Content = self.TEXTO_TODO
+            bt.Padding = Thickness(10, 1, 10, 1)
+            bt.VerticalAlignment = VerticalAlignment.Center
+            bt.FontWeight = FontWeights.SemiBold
+            bt.Click += self._clicar_todo
+            sp.Children.Add(bt)
+        p.Child = sp
+        for prop in (Grid.RowProperty, Grid.ColumnProperty, Grid.RowSpanProperty, Grid.ColumnSpanProperty):
+            p.SetValue(prop, d.GetValue(prop))
+        Panel.SetZIndex(p, 1000)
+        self._margem(p)
+        grid.Children.Add(p)
+        self._painel, self._grid = p, grid
+        # a parte nativa so e montada quando a escolha comeca: mede os botoes e ajusta
+        t = DispatcherTimer()
+        t.Interval = TimeSpan.FromMilliseconds(250)
+        t.Tick += self._medir
+        t.Start()
+        self._timer = t
+
+    def _margem(self, p):
+        from System.Windows import Thickness
+        p.Margin = Thickness(self._host.Width + 2, 2, 2, 2)
+
+    def _medir(self, sender=None, args=None):
+        try:
+            hw = self._host.Handle.ToInt64()
+            esq = _ret(hw)[0]
+            dirs = [r[2] for h, cls, txt, r, vis in _filhos_nativos(hw)
+                    if vis and cls == "Button" and txt and r[0] >= esq - 1 and r[2] > r[0]]
+            if not dirs:
+                return
+            from System.Windows import PresentationSource
+            esc = 1.0
+            try:
+                esc = PresentationSource.FromVisual(self._host).CompositionTarget.TransformToDevice.M11
+            except Exception:
+                pass
+            w = (max(dirs) - esq + 10) / esc
+            if abs(w - self._host.Width) > 2:
+                self._host.Width = w
+                if self._painel is not None:
+                    self._margem(self._painel)
+        except Exception:
+            pass
+
+    def _clicar_todo(self, sender, args):
+        self.usado = True
+        try:
+            import ctypes
+            for h, cls, txt, r, vis in _filhos_nativos(self._host.Handle.ToInt64()):
+                if cls == "Button" and txt.replace(u"&", u"").strip().lower() in (u"cancelar", u"cancel"):
+                    ctypes.windll.user32.PostMessageW(ctypes.c_void_p(h), 0x00F5, None, None)   # BM_CLICK
+                    return
+        except Exception:
+            pass
+
     def desligar(self):
+        try:
+            if self._timer is not None:
+                self._timer.Stop()
+        except Exception:
+            pass
+        self._timer = None
+        try:
+            if self._grid is not None and self._painel is not None:
+                self._grid.Children.Remove(self._painel)
+        except Exception:
+            pass
+        self._grid = self._painel = None
         try:
             from System.Windows import DependencyProperty
         except Exception:
@@ -969,8 +1145,10 @@ class _DestaqueBarra(object):
         self._itens = []
 
 
-def desenhar(uidoc, roof, roof_loops, segs_atuais):
-    """Escolha das bordas com calha. Devolve os trechos (borda inteira) ou None se cancelou."""
+def desenhar(uidoc, roof, roof_loops, segs_atuais, titulo=None, instrucao=None, todo=False, observacao=None):
+    """Escolha das bordas (calha ou beiral). Devolve os trechos (borda inteira) ou None se
+    cancelou. todo=True poe o botao "Todo o perimetro" na barra (devolve todas as bordas).
+    observacao = texto em destaque na barra de opcoes."""
     doc = uidoc.Document
     view = uidoc.ActiveView
     bs = bordas(roof_loops)
@@ -985,10 +1163,11 @@ def desenhar(uidoc, roof, roof_loops, segs_atuais):
     if plano and view.GenLevel is not None:
         z = view.GenLevel.Elevation
     escolhidas = None
-    tg = DB.TransactionGroup(doc, u"Calha - escolher bordas")
+    titulo = titulo or u"Calha"
+    tg = DB.TransactionGroup(doc, titulo + u" - escolher bordas")
     tg.Start()
     try:
-        t = DB.Transaction(doc, u"Calha - bordas")
+        t = DB.Transaction(doc, titulo + u" - bordas")
         t.Start()
         linhas = {}
         sp = None
@@ -1007,12 +1186,13 @@ def desenhar(uidoc, roof, roof_loops, segs_atuais):
             uidoc.Selection.SetElementIds(List[DB.ElementId]())
         except Exception:
             pass
-        destaque = _DestaqueBarra()
+        barra = _BarraEscolha(observacao or u"Selecione as linhas onde vai ter CALHA e clique em Concluir", todo)
         try:
-            destaque.ligar()
+            barra.ligar()
             refs = uidoc.Selection.PickObjects(
                 UI.Selection.ObjectType.Element, _SoLinhas(set(linhas.keys())),
-                u"Calha: clique nas bordas onde vai calha (clique de novo para tirar) e depois em Concluir, na barra de opções",
+                instrucao or (u"Calha: clique nas bordas onde vai calha (clique de novo para tirar) "
+                              u"e depois em Concluir, na barra de opções"),
                 pre)
             escolhidas = set()
             for r in refs:
@@ -1021,8 +1201,10 @@ def desenhar(uidoc, roof, roof_loops, segs_atuais):
                     escolhidas.add(k)
         except Exception:
             escolhidas = None             # Cancelar ou ESC
+            if barra.usado:
+                escolhidas = set(range(len(bs)))
         finally:
-            destaque.desligar()
+            barra.desligar()
     finally:
         tg.RollBack()                     # tira as linhas e cores da escolha
     if escolhidas is None:
@@ -1049,11 +1231,58 @@ def perguntar(n_trechos):
             UI.TaskDialogResult.CommandLink3: "remover"}.get(r)
 
 
+def todas(roof_loops):
+    """Todas as bordas do perimetro como trechos (borda inteira)."""
+    return [(b.a[0], b.a[1], b.b[0], b.b[1]) for b in bordas(roof_loops)]
+
+
+def perguntar_beiral(n_bordas):
+    """Telhado que ja tem beiral escolhido: 'manter', 'editar', 'remover' ou None."""
+    td = UI.TaskDialog(u"Beiral")
+    td.MainInstruction = u"Este telhado já tem beiral em {} borda(s).".format(n_bordas)
+    td.MainContent = u"O que fazer com o beiral?"
+    td.AddCommandLink(UI.TaskDialogCommandLinkId.CommandLink1, u"Manter o beiral nas mesmas bordas")
+    td.AddCommandLink(UI.TaskDialogCommandLinkId.CommandLink2, u"Escolher de novo as bordas com beiral")
+    td.AddCommandLink(UI.TaskDialogCommandLinkId.CommandLink3, u"Tirar o beiral de todas as bordas")
+    td.CommonButtons = UI.TaskDialogCommonButtons.Cancel
+    r = td.Show()
+    return {UI.TaskDialogResult.CommandLink1: "manter", UI.TaskDialogResult.CommandLink2: "editar",
+            UI.TaskDialogResult.CommandLink3: "remover"}.get(r)
+
+
+def escolher_beiral(uidoc, roof, roof_loops, segs_atuais, tam_txt):
+    """Bordas com beiral: escolhidas no desenho (como a calha) ou o perimetro todo.
+    Devolve os trechos ou None (cancelou)."""
+    td = UI.TaskDialog(u"Beiral")
+    td.MainInstruction = u"Onde vai o beiral de {}?".format(tam_txt)
+    td.MainContent = (u"O perímetro desenhado é o limite do prédio: a linha da tesoura vai até ele e a "
+                      u"perna, as terças e as telhas passam para fora nas bordas com beiral.")
+    td.AddCommandLink(UI.TaskDialogCommandLinkId.CommandLink1, u"Beiral em todo o perímetro")
+    pode = isinstance(uidoc.ActiveView, (DB.ViewPlan, DB.View3D))
+    if pode:
+        td.AddCommandLink(UI.TaskDialogCommandLinkId.CommandLink2, u"Escolher as bordas no desenho",
+                          u"As bordas ficam laranja: clique nas que têm beiral e depois em Concluir "
+                          u"(ou em \"Todo o perímetro\"), na barra de opções.")
+    else:
+        td.FooterText = u"Para escolher borda por borda, abra uma planta ou uma vista 3D."
+    td.CommonButtons = UI.TaskDialogCommonButtons.Cancel
+    r = td.Show()
+    if r == UI.TaskDialogResult.CommandLink1:
+        return todas(roof_loops)
+    if r != UI.TaskDialogResult.CommandLink2:
+        return None
+    return desenhar(uidoc, roof, roof_loops, segs_atuais, u"Beiral",
+                    u"Beiral: clique nas bordas com beiral (clique de novo para tirar) e depois em Concluir "
+                    u"(ou em Todo o perímetro), na barra de opções", True,
+                    u"Selecione as linhas onde vai ter BEIRAL e clique em Concluir")
+
+
 def desenhar_com_aviso(uidoc, roof, roof_loops, segs_atuais):
     """Escolha das bordas. None = cancelou ou a vista nao serve."""
     view = uidoc.ActiveView
     if not isinstance(view, (DB.ViewPlan, DB.View3D)):
-        UI.TaskDialog.Show(NOME, u"Para colocar a calha, abra uma planta ou uma vista 3D e use o botão \"Calha\".")
+        UI.TaskDialog.Show(NOME, u"Para escolher as bordas com calha, abra uma planta ou uma vista 3D e rode "
+                                 u"o \"Telhado completo\" de novo com \"Colocar calha\" marcado.")
         return None
     UI.TaskDialog.Show(NOME, u"As bordas do telhado vão aparecer em laranja.\n\n"
                              u"• Clique nas bordas onde vai calha (elas ficam selecionadas).\n"
